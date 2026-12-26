@@ -195,17 +195,24 @@ function detect(dir) {
     if (!entry) throw new Error('package.json hai par start script / index.js nahi mila');
     return { type: 'node', entry, install: true };
   }
-  const pyEntry = ['main.py', 'bot.py', 'app.py', 'index.py'].find(f => has(f));
-  if (has('requirements.txt') || pyEntry) {
+  const rootFiles = fs.readdirSync(dir).filter(f => fs.statSync(path.join(dir, f)).isFile());
+  const pyFiles = rootFiles.filter(f => f.toLowerCase().endsWith('.py'));
+  const pyEntry = ['main.py', 'bot.py', 'app.py', 'index.py'].find(f => has(f))
+    || (pyFiles.length === 1 ? pyFiles[0] : null);
+  if (has('requirements.txt') || pyFiles.length) {
     if (!pyEntry) throw new Error('requirements.txt hai par main.py / bot.py nahi mila');
     return { type: 'python', entry: { cmd: 'python', args: [pyEntry] }, install: has('requirements.txt') };
   }
   const jsEntry = ['index.js', 'server.js', 'bot.js'].find(f => has(f));
   if (jsEntry) return { type: 'node', entry: { cmd: 'node', args: [jsEntry] }, install: false };
   if (has('index.html')) return { type: 'static', entry: null, install: false };
-  const html = fs.readdirSync(dir).find(f => f.toLowerCase().endsWith('.html'));
+  const html = rootFiles.find(f => f.toLowerCase().endsWith('.html'));
   if (html) return { type: 'static', entry: null, install: false, indexFile: html };
-  throw new Error('Samajh nahi aaya: index.html (site), package.json/index.js (Node), ya main.py (Python) chahiye');
+  // ZIP me ek hi .js ho, naam kuch bhi ho (jaise "index (1).js") to wahi Node app hai.
+  // Ye check index.html ke baad hai taaki site ke saath wali script.js galti se Node na bane.
+  const jsFiles = rootFiles.filter(f => f.toLowerCase().endsWith('.js'));
+  if (jsFiles.length === 1) return { type: 'node', entry: { cmd: 'node', args: [jsFiles[0]] }, install: false };
+  throw new Error('Samajh nahi aaya: .html site, .js Node, ya .py Python file chahiye (naam kuch bhi ho chalega), ya poora ZIP bhejo');
 }
 
 // ---------- install + run ----------
@@ -409,7 +416,7 @@ const server = http.createServer(async (req, res) => {
   const pathname = decodeURIComponent(url.pathname);
   try {
     // health (public)
-    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 1, apps: Object.keys(apps).length });
+    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 2, apps: Object.keys(apps).length });
 
     // hosted app proxy / static (public URL)
     const appMatch = pathname.match(/^\/apps\/([a-z0-9-]+)(\/.*)?$/);
@@ -495,7 +502,16 @@ const server = http.createServer(async (req, res) => {
         try {
           const lower = file.filename.toLowerCase();
           if (lower.endsWith('.zip')) extractZip(file.data, dir);
-          else if (/\.(html|js|py|json|txt|css)$/.test(lower)) fs.writeFileSync(path.join(dir, path.basename(lower)), file.data);
+          else if (/\.(html|htm|js|py|json|txt|css)$/.test(lower)) {
+            // single file ka naam kuch bhi ho (jaise "index (1).js", "mera bot.py",
+            // "page (2).html") — andar hamesha pakke naam se rakho taaki detect pakka ho
+            const ext = lower.slice(lower.lastIndexOf('.'));
+            const savedAs = ext === '.js' ? 'index.js'
+              : ext === '.py' ? 'main.py'
+              : (ext === '.html' || ext === '.htm') ? 'index.html'
+              : path.basename(lower);
+            fs.writeFileSync(path.join(dir, savedAs), file.data);
+          }
           else throw new Error('Sirf .zip, .html, .js, .py file chalegi');
         } catch (e) {
           fs.rmSync(appDir(slug), { recursive: true, force: true });
