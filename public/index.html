@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RTF Host — Apna Hosting Server</title>
+<style>
+  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b0f17;color:#e8edf5}
+  header{background:linear-gradient(135deg,#131c2e,#0e2a3a);padding:22px 18px;border-bottom:2px solid #f5b301}
+  h1{margin:0;font-size:30px;letter-spacing:.5px} h1 span{color:#f5b301}
+  .sub{color:#9fb0c3;margin-top:4px;font-size:14px}
+  main{max-width:980px;margin:0 auto;padding:18px 14px 60px}
+  .card{background:#131b29;border:1px solid #243248;border-radius:16px;padding:18px;margin:16px 0;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+  h2{margin:0 0 12px;font-size:19px}
+  label{display:block;font-size:13px;color:#9fb0c3;margin:12px 0 5px}
+  input,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #2c3d59;background:#0b1220;color:#fff;font-size:15px}
+  textarea{min-height:74px;font-family:ui-monospace,monospace;font-size:13px}
+  button{cursor:pointer;border:0;border-radius:10px;padding:11px 18px;font-size:15px;font-weight:700}
+  .gold{background:#f5b301;color:#111} .ghost{background:#1d2a40;color:#dbe6f5;border:1px solid #2c3d59}
+  .danger{background:#3a1620;color:#ff8fa3;border:1px solid #6e2436} .small{padding:8px 12px;font-size:13px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .app{border:1px solid #243248;border-radius:14px;padding:14px;margin:12px 0;background:#0f1726}
+  .app h3{margin:0;font-size:18px}
+  .badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:800;vertical-align:middle;margin-left:8px}
+  .running{background:#0d3a24;color:#4ade80}.stopped{background:#333;color:#bbb}.installing,.restarting{background:#3a2f0d;color:#facc15}
+  .crashed,.error{background:#3a1620;color:#ff8fa3}.type{background:#16324a;color:#7dd3fc}
+  .meta{color:#9fb0c3;font-size:13px;margin:7px 0;line-height:1.7;word-break:break-all}
+  .meta a{color:#f5b301}
+  pre{background:#05080f;border:1px solid #1e2c44;border-radius:12px;padding:12px;height:300px;overflow:auto;font-size:12.5px;line-height:1.55;color:#b7f7c9;white-space:pre-wrap;word-break:break-word}
+  .hint{color:#8fa3ba;font-size:13px;line-height:1.6}
+  .err{color:#ff8fa3;font-weight:700;margin-top:10px}
+  .ok{color:#4ade80;font-weight:700;margin-top:10px}
+  #loginBox{max-width:420px;margin:40px auto}
+  .stats{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+  .stat{background:#0f1726;border:1px solid #243248;border-radius:12px;padding:10px 16px;min-width:110px}
+  .stat b{font-size:22px;display:block}.stat span{color:#9fb0c3;font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🚀 RTF <span>HOST</span></h1>
+  <div class="sub">ZIP ya code file bhejo — site ho ya bot, khud host ho jayega aur URL mil jayega</div>
+</header>
+<main>
+  <div id="loginBox" class="card" style="display:none">
+    <h2>🔐 Password dalo</h2>
+    <label>Host password</label>
+    <input id="password" type="password" placeholder="••••••••" autocomplete="current-password">
+    <div style="height:14px"></div>
+    <button class="gold" style="width:100%" onclick="login()">Login karo</button>
+    <div id="loginErr" class="err"></div>
+  </div>
+
+  <div id="dash" style="display:none">
+    <div class="stats">
+      <div class="stat"><b id="stTotal">0</b><span>Kul app</span></div>
+      <div class="stat"><b id="stRunning">0</b><span>Chal rahe</span></div>
+      <div class="stat"><b id="stCrashed">0</b><span>Crash / band</span></div>
+      <div style="flex:1"></div>
+      <button class="ghost small" onclick="logout()">Logout</button>
+    </div>
+
+    <div class="card">
+      <h2>📦 Naya app host karo</h2>
+      <div class="hint">Static site (<b>index.html</b>), Node bot (<b>package.json / index.js</b>), Python bot (<b>main.py / requirements.txt</b>) — khud pehchan lega, package khud install karega.</div>
+      <label>App ka naam</label>
+      <input id="appName" placeholder="Jaise: Mera Bot">
+      <label>ZIP ya code file (max 150 MB)</label>
+      <input id="appFile" type="file" accept=".zip,.html,.js,.py">
+      <label>Token / secret (masked — chat me kabhi mat bhejo)</label>
+      <div class="row">
+        <input id="tokenName" placeholder="BOT_TOKEN" style="flex:1;min-width:130px">
+        <input id="tokenValue" type="password" placeholder="••••••••••••" style="flex:2;min-width:180px" autocomplete="off">
+      </div>
+      <label>Aur env setting (ek line me ek, KEY=value)</label>
+      <textarea id="envText" placeholder="ADMIN_ID=123456&#10;CHANNEL=@mychannel"></textarea>
+      <div style="height:14px"></div>
+      <button class="gold" id="deployBtn" onclick="deploy()">🚀 Host karo</button>
+      <div id="upWrap" style="display:none;margin-top:12px"><div style="background:#0b1220;border:1px solid #2c3d59;border-radius:999px;overflow:hidden;height:18px"><div id="upBar" style="height:100%;width:0;background:linear-gradient(90deg,#f5b301,#4ade80);transition:width .2s"></div></div><div id="upText" class="hint" style="margin-top:6px"></div></div><div id="deployMsg"></div>
+    </div>
+
+    <div class="card">
+      <h2>🖥️ Mere app</h2>
+      <div id="apps"><div class="hint">Load ho raha hai...</div></div>
+    </div>
+
+    <div class="card" id="logCard" style="display:none">
+      <div class="row"><h2 style="flex:1;margin:0">📜 Live logs — <span id="logTitle"></span></h2>
+      <button class="ghost small" onclick="closeLogs()">Band karo</button></div>
+      <div style="height:10px"></div>
+      <pre id="logBox"></pre>
+    </div>
+  </div>
+</main>
+<script>
+let logSource = null, currentLogSlug = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function fmtUptime(ms){
+  if(!ms) return '—';
+  const s = Math.floor(ms/1000), d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60);
+  if(d) return d+' din '+h+' ghante';
+  if(h) return h+' ghante '+m+' minute';
+  if(m) return m+' minute';
+  return s+' second';
+}
+async function api(path, opts){
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(data.error || ('Error '+r.status));
+  return data;
+}
+async function boot(){
+  const me = await api('/api/me');
+  if(me.loggedIn){ $('loginBox').style.display='none'; $('dash').style.display='block'; loadApps(); }
+  else { $('loginBox').style.display='block'; $('dash').style.display='none'; }
+}
+async function login(){
+  $('loginErr').textContent='';
+  try{
+    await api('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('password').value})});
+    $('password').value=''; boot();
+  }catch(e){ $('loginErr').textContent=e.message; }
+}
+$('password').addEventListener('keydown',e=>{ if(e.key==='Enter') login(); });
+async function logout(){ await api('/api/logout',{method:'POST'}); closeLogs(); boot(); }
+
+async function deploy(){
+  const f = $('appFile').files[0];
+  const msg = $('deployMsg'); msg.innerHTML='';
+  if(!f){ msg.innerHTML='<div class="err">Pehle ZIP ya code file chuno</div>'; return; }
+  const fd = new FormData();
+  fd.append('name', $('appName').value);
+  fd.append('file', f);
+  fd.append('tokenName', $('tokenName').value);
+  fd.append('tokenValue', $('tokenValue').value);
+  fd.append('env', $('envText').value);
+  $('deployBtn').disabled = true; $('deployBtn').textContent = 'Upload ho raha hai...';
+  $('upWrap').style.display='block';
+  try{
+    const d = await new Promise((resolve,reject)=>{
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST','/api/apps');
+      xhr.upload.onprogress = e=>{
+        if(e.lengthComputable){
+          const pct = Math.round(e.loaded/e.total*100);
+          $('upBar').style.width = pct+'%';
+          $('upText').textContent = 'Upload: '+pct+'% ('+(e.loaded/1048576).toFixed(1)+' / '+(e.total/1048576).toFixed(1)+' MB)';
+          if(pct>=100) $('upText').textContent='Upload pura, ab package install + start ho raha hai... bade project me time lagega, logs dekho.';
+        }
+      };
+      xhr.onload = ()=>{ let data={}; try{data=JSON.parse(xhr.responseText)}catch(e){} if(xhr.status>=200&&xhr.status<300) resolve(data); else reject(new Error(data.error||('Error '+xhr.status))); };
+      xhr.onerror = ()=>reject(new Error('Upload fail, net check karo'));
+      xhr.send(fd);
+    });
+    $('tokenValue').value='';
+    msg.innerHTML='<div class="ok">✅ Host ho raha hai! URL: <a href="'+d.app.path+'" target="_blank" style="color:#f5b301">'+location.origin+d.app.path+'</a><br>Package install + start me thoda time lagega, logs me dekho.</div>';
+    loadApps(); openLogs(d.app.slug, d.app.name);
+  }catch(e){ msg.innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
+  $('upWrap').style.display='none'; $('upBar').style.width='0'; $('deployBtn').disabled=false; $('deployBtn').textContent='🚀 Host karo';
+}
+
+async function loadApps(){
+  try{
+    const d = await api('/api/apps');
+    $('stTotal').textContent = d.apps.length;
+    $('stRunning').textContent = d.apps.filter(a=>a.status==='running').length;
+    $('stCrashed').textContent = d.apps.filter(a=>a.status!=='running').length;
+    if(!d.apps.length){ $('apps').innerHTML='<div class="hint">Abhi koi app nahi hai. Upar se pehla app host karo 👆</div>'; return; }
+    $('apps').innerHTML = d.apps.map(a=>{
+      const url = location.origin + a.path;
+      return '<div class="app"><h3>'+esc(a.name)+
+        '<span class="badge '+a.status+'">'+a.status.toUpperCase()+'</span>'+
+        '<span class="badge type">'+a.type.toUpperCase()+'</span></h3>'+
+        '<div class="meta">🌐 URL: <a href="'+a.path+'" target="_blank">'+url+'</a><br>'+
+        '🔌 Port: '+a.port+' &nbsp; ⏱ Uptime: '+fmtUptime(a.uptimeMs)+' &nbsp; 🔁 Auto-restart: '+a.restarts+
+        (a.envKeys.length ? '<br>🔑 Env: '+a.envKeys.map(esc).join(', ')+' (value chhupi hai)' : '')+
+        '</div><div class="row">'+
+        '<button class="ghost small" onclick="act(\''+a.slug+'\',\'start\')">▶ Start</button>'+
+        '<button class="ghost small" onclick="act(\''+a.slug+'\',\'stop\')">⏹ Stop</button>'+
+        '<button class="ghost small" onclick="act(\''+a.slug+'\',\'restart\')">🔁 Restart</button>'+
+        '<button class="ghost small" onclick="openLogs(\''+a.slug+'\',\''+esc(a.name).replace(/'/g,"")+'\')">📜 Logs</button>'+
+        '<button class="ghost small" onclick="editEnv(\''+a.slug+'\')">🔑 Env badlo</button>'+
+        '<button class="danger small" onclick="delApp(\''+a.slug+'\',\''+esc(a.name).replace(/'/g,"")+'\')">🗑 Delete</button>'+
+        '</div></div>';
+    }).join('');
+  }catch(e){ if(e.message.includes('login')) boot(); }
+}
+async function act(slug, action){
+  try{ await api('/api/apps/'+slug+'/'+action,{method:'POST'}); setTimeout(loadApps,600); }
+  catch(e){ alert(e.message); }
+}
+async function delApp(slug, name){
+  if(!confirm('"'+name+'" delete kar dun? Code aur logs sab ud jayenge.')) return;
+  try{ await api('/api/apps/'+slug,{method:'DELETE'}); if(currentLogSlug===slug) closeLogs(); loadApps(); }
+  catch(e){ alert(e.message); }
+}
+async function editEnv(slug){
+  const text = prompt('Env setting likho (ek line me ek, KEY=value).\nToken ke liye: BOT_TOKEN=tumhara-token\nValue screen par nahi dikhegi baad me.');
+  if(text===null || !text.trim()) return;
+  try{
+    await api('/api/apps/'+slug+'/env',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({env:text})});
+    alert('Env save ho gaya. Asar ke liye app Restart karo.');
+    loadApps();
+  }catch(e){ alert(e.message); }
+}
+function openLogs(slug, name){
+  closeLogs();
+  currentLogSlug = slug;
+  $('logCard').style.display='block';
+  $('logTitle').textContent = name;
+  $('logBox').textContent='';
+  logSource = new EventSource('/api/apps/'+slug+'/logs?stream=1');
+  logSource.onmessage = e=>{
+    const line = JSON.parse(e.data);
+    $('logBox').textContent += line+'\n';
+    $('logBox').scrollTop = $('logBox').scrollHeight;
+  };
+  $('logCard').scrollIntoView({behavior:'smooth'});
+}
+function closeLogs(){ if(logSource){ logSource.close(); logSource=null; } currentLogSlug=null; $('logCard').style.display='none'; }
+boot();
+setInterval(()=>{ if($('dash').style.display!=='none') loadApps(); }, 5000);
+</script>
+</body>
+</html>
