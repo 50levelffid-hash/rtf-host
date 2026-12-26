@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const zlib = require('zlib');
+const os = require('os');
 const { spawn } = require('child_process');
 
 const ROOT = __dirname;
@@ -504,17 +505,108 @@ function parseMultipart(buffer, contentType) {
 }
 const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.woff': 'font/woff' };
 
+function dirSize(dir, depth = 0) {
+  if (depth > 8) return 0;
+  let total = 0, entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return 0; }
+  for (const e of entries) {
+    if (['node_modules', 'venv', '.git'].includes(e.name)) continue;
+    const fp = path.join(dir, e.name);
+    try {
+      if (e.isDirectory()) total += dirSize(fp, depth + 1);
+      else if (e.isFile()) total += fs.statSync(fp).size;
+    } catch (_) {}
+  }
+  return total;
+}
 function publicMeta(meta) {
-  const rec = running.get(meta.slug);
   return {
     slug: meta.slug, name: meta.name, type: meta.type, status: meta.status,
     port: meta.port, path: '/apps/' + meta.slug + '/',
-    createdAt: meta.createdAt, startedAt: meta.startedAt || null,
+    createdAt: meta.createdAt, updatedAt: meta.updatedAt || meta.createdAt,
+    startedAt: meta.startedAt || null,
     uptimeMs: meta.status === 'running' && meta.startedAt ? Date.now() - meta.startedAt : 0,
     restarts: meta.restarts || 0, pid: meta.pid || null,
-    envKeys: Object.keys(meta.env || {}),
+    envKeys: Object.keys(meta.env || {}).sort(),
+    codeSize: typeof meta.codeSize === 'number' ? meta.codeSize : dirSize(meta.workDir || codeDir(meta.slug)),
   };
 }
+function serverStats() {
+  const mem = process.memoryUsage();
+  let disk = null;
+  try {
+    const st = fs.statfsSync(DATA);
+    disk = { total: st.blocks * st.bsize, free: st.bavail * st.bsize, used: (st.blocks - st.bfree) * st.bsize };
+  } catch (e) {}
+  const list = Object.values(apps);
+  const by = key => list.reduce((acc, a) => { acc[a[key]] = (acc[a[key]] || 0) + 1; return acc; }, {});
+  return {
+    version: 4,
+    serverUptimeMs: Math.round(process.uptime() * 1000),
+    node: process.version, platform: process.platform, pid: process.pid,
+    memory: { rss: mem.rss, heapUsed: mem.heapUsed, heapTotal: mem.heapTotal, systemTotal: os.totalmem(), systemFree: os.freemem() },
+    cpu: { cores: os.cpus().length, load: os.loadavg().map(n => Math.round(n * 100) / 100) },
+    disk,
+    apps: { total: list.length, byStatus: by('status'), byType: by('type'), codeSize: list.reduce((s, a) => s + publicMeta(a).codeSize, 0) },
+    limits: { maxUploadMB: Math.round(MAX_UPLOAD / 1048576), maxExtractedMB: Math.round(MAX_EXTRACTED / 1048576) },
+  };
+}
+// ---------- backup ZIP banana (store method, secret/node_modules bahar) ----------
+const CRC_TABLE = (() => {
+  const t = new Int32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c; }
+  return t;
+})();
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function collectBackupFiles(dir, base, out = [], depth = 0) {
+  if (depth > 10 || out.length >= MAX_FILES) return out;
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return out; }
+  for (const e of entries) {
+    if (['node_modules', 'venv', '.git', '__pycache__', 'app.log'].includes(e.name)) continue;
+    if (e.name === '.env' || e.name.startsWith('.env.')) continue; // secret backup me nahi
+    const fp = path.join(dir, e.name);
+    const rel = base ? base + '/' + e.name : e.name;
+    if (e.isSymbolicLink()) continue;
+    if (e.isDirectory()) collectBackupFiles(fp, rel, out, depth + 1);
+    else if (e.isFile()) out.push({ fp, rel });
+  }
+  return out;
+}
+function makeBackupZip(meta) {
+  const files = collectBackupFiles(meta.workDir, '');
+  const chunks = [], central = [];
+  let offset = 0;
+  for (const f of files) {
+    const data = fs.readFileSync(f.fp);
+    const nameBuf = Buffer.from(f.rel, 'utf8');
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(0x0800, 6);
+    local.writeUInt16LE(0, 8); local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuf.length, 26);
+    chunks.push(local, nameBuf, data);
+    const cen = Buffer.alloc(46);
+    cen.writeUInt32LE(0x02014b50, 0); cen.writeUInt16LE(20, 4); cen.writeUInt16LE(20, 6);
+    cen.writeUInt16LE(0x0800, 8); cen.writeUInt32LE(crc, 16);
+    cen.writeUInt32LE(data.length, 20); cen.writeUInt32LE(data.length, 24);
+    cen.writeUInt16LE(nameBuf.length, 28); cen.writeUInt32LE(offset, 42);
+    central.push(cen, nameBuf);
+    offset += 30 + nameBuf.length + data.length;
+  }
+  const centralBuf = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(centralBuf.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...chunks, centralBuf, end]);
+}
+const LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" rx="22" fill="#0b1220"/><path d="M50 12c14 10 20 26 18 44l-18 16-18-16C30 38 36 22 50 12z" fill="#f5b301"/><circle cx="50" cy="40" r="9" fill="#0b1220"/><path d="M32 56 18 74l16-4M68 56l14 18-16-4" fill="#38bdf8"/><path d="M44 76c2 6 4 9 6 12 2-3 4-6 6-12z" fill="#fb7185"/></svg>';
 function parseEnvText(text) {
   const env = {};
   for (const line of String(text || '').split('\n')) {
@@ -528,13 +620,34 @@ function parseEnvText(text) {
   return env;
 }
 
+function placeUploadedFile(file, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  const lower = file.filename.toLowerCase();
+  if (lower.endsWith('.zip')) extractZip(file.data, dir);
+  else if (/\.(html|htm|js|py|json|txt|css)$/.test(lower)) {
+    const ext = lower.slice(lower.lastIndexOf('.'));
+    const savedAs = ext === '.js' ? 'index.js'
+      : ext === '.py' ? 'main.py'
+      : (ext === '.html' || ext === '.htm') ? 'index.html'
+      : path.basename(lower);
+    fs.writeFileSync(path.join(dir, savedAs), file.data);
+  } else throw new Error('Sirf .zip, .html, .js, .py file chalegi');
+}
+
 // ---------- server ----------
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  if (!pathname.startsWith('/apps/')) res.setHeader('X-Frame-Options', 'DENY');
   try {
     // health (public)
-    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 3, apps: Object.keys(apps).length });
+    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 4, apps: Object.keys(apps).length });
+    if (pathname === '/favicon.svg' || pathname === '/logo.svg' || pathname === '/favicon.ico') {
+      res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
+      return res.end(LOGO_SVG);
+    }
 
     // hosted app proxy / static (public URL)
     const appMatch = pathname.match(/^\/apps\/([a-z0-9-]+)(\/.*)?$/);
@@ -603,8 +716,16 @@ const server = http.createServer(async (req, res) => {
     if (pathname.startsWith('/api/')) {
       if (!checkSession(req)) return sendJson(res, 401, { error: 'Pehle password se login karo' });
 
+      if (pathname === '/api/stats' && req.method === 'GET') return sendJson(res, 200, serverStats());
       if (pathname === '/api/apps' && req.method === 'GET') {
-        return sendJson(res, 200, { apps: Object.values(apps).map(publicMeta).sort((a, b) => b.createdAt - a.createdAt) });
+        const q = (url.searchParams.get('q') || '').toLowerCase();
+        const status = url.searchParams.get('status') || '';
+        const type = url.searchParams.get('type') || '';
+        let list = Object.values(apps).map(publicMeta);
+        if (q) list = list.filter(a => (a.name + ' ' + a.slug + ' ' + a.type).toLowerCase().includes(q));
+        if (status) list = list.filter(a => a.status === status);
+        if (type) list = list.filter(a => a.type === type);
+        return sendJson(res, 200, { apps: list.sort((a, b) => b.createdAt - a.createdAt) });
       }
 
       // upload + deploy
@@ -616,22 +737,7 @@ const server = http.createServer(async (req, res) => {
         const name = (fields.name || file.filename.replace(/\.[^.]+$/, '')).slice(0, 60);
         const slug = slugify(name);
         const dir = codeDir(slug);
-        fs.mkdirSync(dir, { recursive: true });
-        try {
-          const lower = file.filename.toLowerCase();
-          if (lower.endsWith('.zip')) extractZip(file.data, dir);
-          else if (/\.(html|htm|js|py|json|txt|css)$/.test(lower)) {
-            // single file ka naam kuch bhi ho (jaise "index (1).js", "mera bot.py",
-            // "page (2).html") — andar hamesha pakke naam se rakho taaki detect pakka ho
-            const ext = lower.slice(lower.lastIndexOf('.'));
-            const savedAs = ext === '.js' ? 'index.js'
-              : ext === '.py' ? 'main.py'
-              : (ext === '.html' || ext === '.htm') ? 'index.html'
-              : path.basename(lower);
-            fs.writeFileSync(path.join(dir, savedAs), file.data);
-          }
-          else throw new Error('Sirf .zip, .html, .js, .py file chalegi');
-        } catch (e) {
+        try { placeUploadedFile(file, dir); } catch (e) {
           fs.rmSync(appDir(slug), { recursive: true, force: true });
           return sendJson(res, 400, { error: e.message });
         }
@@ -648,7 +754,8 @@ const server = http.createServer(async (req, res) => {
         apps[slug] = {
           slug, name, type: detected.type, entry: detected.entry, install: detected.install,
           indexFile: detected.indexFile || null, workDir, port: nextPort(),
-          status: 'installing', createdAt: Date.now(), startedAt: null, restarts: 0, pid: null, env,
+          status: 'installing', createdAt: Date.now(), updatedAt: Date.now(), startedAt: null, restarts: 0, pid: null, env,
+          codeSize: dirSize(workDir),
         };
         saveMeta();
         pushLog(slug, 'Upload mil gaya: ' + file.filename + ' (' + Math.round(file.data.length / 1024) + ' KB)');
@@ -656,7 +763,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 201, { app: publicMeta(apps[slug]) });
       }
 
-      const m = pathname.match(/^\/api\/apps\/([a-z0-9-]+)(?:\/(start|stop|restart|logs|env))?$/);
+      const m = pathname.match(/^\/api\/apps\/([a-z0-9-]+)(?:\/(start|stop|restart|logs|env|redeploy|backup))?$/);
       if (m) {
         const slug = m[1], action = m[2];
         const meta = apps[slug];
@@ -682,22 +789,107 @@ const server = http.createServer(async (req, res) => {
           setTimeout(() => { const r = running.get(slug); if (r) { r.restarts = 0; r.stopping = false; } meta.restarts = 0; deployApp(slug).catch(e => pushLog(slug, e.message)); }, 800);
           return sendJson(res, 200, { ok: true });
         }
+        if (action === 'env' && req.method === 'GET') {
+          // value kabhi wapas nahi, sirf key ke naam
+          return sendJson(res, 200, { envKeys: Object.keys(meta.env || {}).sort() });
+        }
         if (action === 'env' && req.method === 'POST') {
-          const body = JSON.parse((await readBody(req, 20000)).toString() || '{}');
+          const body = JSON.parse((await readBody(req, 50000)).toString() || '{}');
           const env = parseEnvText(body.env || '');
+          if (body.set && typeof body.set === 'object') {
+            for (const [k, v] of Object.entries(body.set)) {
+              if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(k) && String(v).length <= 4000) env[k] = String(v);
+            }
+          }
           if (body.tokenName && body.tokenValue) {
             const key = String(body.tokenName).trim();
             if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) env[key] = String(body.tokenValue);
           }
           meta.env = { ...(meta.env || {}), ...env };
+          const removed = [];
+          if (Array.isArray(body.delete)) {
+            for (const k of body.delete) if (k in meta.env) { delete meta.env[k]; removed.push(k); }
+          }
+          if (Object.keys(meta.env).length > 100) return sendJson(res, 400, { error: 'Env setting bahut zyada hai (max 100)' });
+          meta.updatedAt = Date.now();
           saveMeta();
-          pushLog(slug, 'Env setting badli: ' + Object.keys(env).join(', ') + ' (value chhupi hai)');
-          return sendJson(res, 200, { ok: true, envKeys: Object.keys(meta.env) });
+          pushLog(slug, 'Env setting badli: ' + (Object.keys(env).join(', ') || '—') + (removed.length ? ' | hataya: ' + removed.join(', ') : '') + ' (value chhupi hai)');
+          if (body.restart) {
+            stopApp(slug);
+            setTimeout(() => { const r = running.get(slug); if (r) { r.restarts = 0; r.stopping = false; } deployApp(slug).catch(e => pushLog(slug, e.message)); }, 800);
+          }
+          return sendJson(res, 200, { ok: true, envKeys: Object.keys(meta.env).sort() });
+        }
+        if (action === 'backup' && req.method === 'GET') {
+          const zip = makeBackupZip(meta);
+          pushLog(slug, 'Backup ZIP download hua (' + Math.round(zip.length / 1024) + ' KB, secret/env shamil nahi)');
+          res.writeHead(200, {
+            'Content-Type': 'application/zip',
+            'Content-Disposition': 'attachment; filename="' + slug + '-backup.zip"',
+            'Content-Length': zip.length, 'Cache-Control': 'no-store',
+          });
+          return res.end(zip);
+        }
+        if (action === 'redeploy' && req.method === 'POST') {
+          const body = await readBody(req, MAX_UPLOAD + 1024 * 1024);
+          const { files } = parseMultipart(body, req.headers['content-type'] || '');
+          const file = files.file;
+          if (!file || !file.data.length) return sendJson(res, 400, { error: 'Nayi ZIP ya code file chuno' });
+          const stamp = Date.now();
+          const tmpDir = path.join(appDir(slug), 'code-new-' + stamp);
+          const oldDir = path.join(appDir(slug), 'code-old-' + stamp);
+          let detected, workDir;
+          try {
+            placeUploadedFile(file, tmpDir);
+            workDir = unwrapSingleFolder(tmpDir);
+            detected = detect(workDir);
+          } catch (e) {
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+            return sendJson(res, 400, { error: 'Naya code samajh nahi aaya, purana code waisa hi hai: ' + e.message });
+          }
+          // naya code pakka hai, ab badlo. Env/port/URL wahi rahenge.
+          stopApp(slug);
+          const curCode = codeDir(slug);
+          try {
+            if (fs.existsSync(curCode)) fs.renameSync(curCode, oldDir);
+            fs.renameSync(tmpDir, curCode);
+          } catch (e) {
+            if (!fs.existsSync(curCode) && fs.existsSync(oldDir)) fs.renameSync(oldDir, curCode);
+            fs.rmSync(tmpDir, { recursive: true, force: true });
+            return sendJson(res, 500, { error: 'Code badalne me gadbad, purana code wapas rakha: ' + e.message });
+          }
+          // workDir naye code ke andar ka rasta banao
+          const rel = path.relative(tmpDir, workDir);
+          meta.workDir = rel ? path.join(curCode, rel) : curCode;
+          meta.type = detected.type; meta.entry = detected.entry; meta.install = detected.install;
+          meta.indexFile = detected.indexFile || null;
+          meta.installed = false; meta.restarts = 0; meta.updatedAt = Date.now();
+          meta.codeSize = dirSize(meta.workDir);
+          saveMeta();
+          pushLog(slug, '🔁 Naya code lag gaya: ' + file.filename + ' (' + Math.round(file.data.length / 1024) + ' KB), type ' + meta.type.toUpperCase() + '. Env aur URL wahi hain.');
+          setTimeout(() => fs.rmSync(oldDir, { recursive: true, force: true }), 3000).unref();
+          deployApp(slug).catch(e => pushLog(slug, 'Deploy error: ' + e.message));
+          return sendJson(res, 200, { ok: true, app: publicMeta(meta) });
         }
         if (action === 'logs' && req.method === 'GET') {
+          const q = (url.searchParams.get('q') || '').toLowerCase();
+          let lines = logBuffers.get(slug) || [];
+          if (!lines.length) {
+            try { lines = fs.readFileSync(path.join(appDir(slug), 'app.log'), 'utf8').split('\n').filter(Boolean).slice(-MAX_LOG_LINES); } catch (e) {}
+          }
+          if (q) lines = lines.filter(l => l.toLowerCase().includes(q));
+          if (url.searchParams.get('download') === '1') {
+            const text = lines.join('\n') + '\n';
+            res.writeHead(200, {
+              'Content-Type': 'text/plain; charset=utf-8',
+              'Content-Disposition': 'attachment; filename="' + slug + '-logs.txt"',
+              'Cache-Control': 'no-store',
+            });
+            return res.end(text);
+          }
           if (url.searchParams.get('stream') === '1') {
             res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-            for (const line of (logBuffers.get(slug) || [])) res.write('data: ' + JSON.stringify(line) + '\n\n');
+            for (const line of lines) res.write('data: ' + JSON.stringify(line) + '\n\n');
             let set = logListeners.get(slug);
             if (!set) { set = new Set(); logListeners.set(slug, set); }
             set.add(res);
@@ -705,7 +897,7 @@ const server = http.createServer(async (req, res) => {
             req.on('close', () => { clearInterval(ping); set.delete(res); });
             return;
           }
-          return sendJson(res, 200, { logs: logBuffers.get(slug) || [] });
+          return sendJson(res, 200, { logs: lines });
         }
       }
       return sendJson(res, 404, { error: 'Rasta nahi mila' });
