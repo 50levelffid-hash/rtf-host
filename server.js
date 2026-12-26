@@ -1,0 +1,599 @@
+// RTF Host — apna hosting server (static site / Node bot / Python bot)
+// Sirf Node ke built-in module use hote hain, koi npm package nahi chahiye.
+// SECURITY: upload kiya code isi server ki permission se chalta hai.
+// Sirf apna / bharose ka code host karo, password majboot rakho.
+'use strict';
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const zlib = require('zlib');
+const { spawn } = require('child_process');
+
+const ROOT = __dirname;
+const DATA = path.join(ROOT, 'data');
+const APPS_DIR = path.join(DATA, 'apps');
+const META_FILE = path.join(DATA, 'apps.json');
+const PUBLIC_DIR = path.join(ROOT, 'public');
+const PORT = parseInt(process.env.PORT || '3100', 10);
+const APP_PORT_START = parseInt(process.env.APP_PORT_START || '4100', 10);
+const MAX_UPLOAD = parseInt(process.env.MAX_UPLOAD_MB || '150', 10) * 1024 * 1024; // default 150 MB
+const MAX_EXTRACTED = parseInt(process.env.MAX_EXTRACTED_MB || '600', 10) * 1024 * 1024; // default 600 MB
+const MAX_FILES = 12000;
+const MAX_LOG_LINES = 800;
+const INSTALL_TIMEOUT = 15 * 60 * 1000; // bade project ke liye 15 minute
+const MAX_RESTARTS = 5;
+
+fs.mkdirSync(APPS_DIR, { recursive: true });
+
+// ---------- password ----------
+let HOST_PASSWORD = process.env.HOST_PASSWORD || '';
+if (!HOST_PASSWORD) {
+  HOST_PASSWORD = crypto.randomBytes(9).toString('base64url');
+  console.log('====================================================');
+  console.log('HOST_PASSWORD set nahi tha, ek baar ka password:');
+  console.log('  ' + HOST_PASSWORD);
+  console.log('Hamesha ke liye host par HOST_PASSWORD env set karo.');
+  console.log('====================================================');
+}
+const SESSION_SECRET = crypto.createHash('sha256').update('rtf-host:' + HOST_PASSWORD).digest();
+
+function timingEq(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+function makeSession() {
+  const exp = Date.now() + 7 * 24 * 3600 * 1000;
+  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(String(exp)).digest('hex');
+  return exp + '.' + sig;
+}
+function checkSession(req) {
+  const cookie = req.headers.cookie || '';
+  const m = cookie.match(/(?:^|;\s*)rtfhost=([^;]+)/);
+  if (!m) return false;
+  const [exp, sig] = decodeURIComponent(m[1]).split('.');
+  if (!exp || !sig || Number(exp) < Date.now()) return false;
+  const want = crypto.createHmac('sha256', SESSION_SECRET).update(String(exp)).digest('hex');
+  return timingEq(sig, want);
+}
+// login brute-force rok: IP par 10 galat koshish = 10 minute band
+const loginFails = new Map();
+function loginBlocked(ip) {
+  const r = loginFails.get(ip);
+  return r && r.count >= 10 && Date.now() - r.at < 10 * 60 * 1000;
+}
+
+// ---------- app registry ----------
+let apps = {}; // slug -> meta
+try { apps = JSON.parse(fs.readFileSync(META_FILE, 'utf8')); } catch (e) { apps = {}; }
+const running = new Map(); // slug -> {child, startedAt, restarts, stopping, restartTimer}
+const logBuffers = new Map(); // slug -> [lines]
+const logListeners = new Map(); // slug -> Set<res>
+
+function saveMeta() {
+  const tmp = META_FILE + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(apps, null, 2), { mode: 0o600 });
+  fs.renameSync(tmp, META_FILE);
+}
+function slugify(name) {
+  let s = String(name || 'app').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+  if (!s) s = 'app';
+  let base = s, i = 2;
+  while (apps[s]) s = base + '-' + (i++);
+  return s;
+}
+function nextPort() {
+  const used = new Set(Object.values(apps).map(a => a.port));
+  let p = APP_PORT_START;
+  while (used.has(p)) p++;
+  return p;
+}
+function appDir(slug) { return path.join(APPS_DIR, slug); }
+function codeDir(slug) { return path.join(APPS_DIR, slug, 'code'); }
+
+function pushLog(slug, line) {
+  const clean = String(line).replace(/\r/g, '');
+  if (!clean) return;
+  let buf = logBuffers.get(slug);
+  if (!buf) { buf = []; logBuffers.set(slug, buf); }
+  for (const part of clean.split('\n')) {
+    if (!part) continue;
+    const entry = '[' + new Date().toISOString().slice(11, 19) + '] ' + part.slice(0, 2000);
+    buf.push(entry);
+    if (buf.length > MAX_LOG_LINES) buf.splice(0, buf.length - MAX_LOG_LINES);
+    const listeners = logListeners.get(slug);
+    if (listeners) for (const res of listeners) { try { res.write('data: ' + JSON.stringify(entry) + '\n\n'); } catch (e) {} }
+  }
+  try { fs.appendFileSync(path.join(appDir(slug), 'app.log'), clean + '\n'); } catch (e) {}
+}
+
+// ---------- safe ZIP kholna (zip-slip + bomb rok) ----------
+function extractZip(buffer, dest) {
+  // End of central directory dhundho
+  let eocd = -1;
+  for (let i = buffer.length - 22; i >= Math.max(0, buffer.length - 66000); i--) {
+    if (buffer.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('Ye sahi ZIP file nahi hai');
+  const count = buffer.readUInt16LE(eocd + 10);
+  let off = buffer.readUInt32LE(eocd + 16);
+  if (count > MAX_FILES) throw new Error('ZIP me bahut zyada file hain (max ' + MAX_FILES + ')');
+  let total = 0;
+  const destReal = path.resolve(dest);
+  for (let n = 0; n < count; n++) {
+    if (buffer.readUInt32LE(off) !== 0x02014b50) throw new Error('ZIP kharab hai');
+    const method = buffer.readUInt16LE(off + 10);
+    const compSize = buffer.readUInt32LE(off + 20);
+    const rawSize = buffer.readUInt32LE(off + 24);
+    const nameLen = buffer.readUInt16LE(off + 28);
+    const extraLen = buffer.readUInt16LE(off + 30);
+    const commentLen = buffer.readUInt16LE(off + 32);
+    const extAttr = buffer.readUInt32LE(off + 38);
+    const localOff = buffer.readUInt32LE(off + 42);
+    const name = buffer.toString('utf8', off + 46, off + 46 + nameLen);
+    off += 46 + nameLen + extraLen + commentLen;
+
+    if (name.includes('\0')) throw new Error('ZIP me galat file naam');
+    const normalized = name.replace(/\\/g, '/');
+    if (normalized.startsWith('/') || /^[a-zA-Z]:/.test(normalized)) throw new Error('ZIP me bahar ka path: ' + name);
+    const target = path.resolve(destReal, normalized);
+    if (target !== destReal && !target.startsWith(destReal + path.sep)) {
+      throw new Error('ZIP slip rok diya: ' + name);
+    }
+    // symlink rok (unix mode)
+    const unixMode = (extAttr >>> 16) & 0xffff;
+    if ((unixMode & 0o170000) === 0o120000) throw new Error('ZIP me symlink allowed nahi: ' + name);
+    if (normalized.endsWith('/')) { fs.mkdirSync(target, { recursive: true }); continue; }
+    total += rawSize;
+    if (total > MAX_EXTRACTED) throw new Error('ZIP khulne par bahut bada hai (max ' + Math.round(MAX_EXTRACTED/1048576) + ' MB)');
+    if (rawSize > 0 && compSize > 0 && rawSize / compSize > 200) throw new Error('ZIP bomb jaisa lagta hai: ' + name);
+
+    if (buffer.readUInt32LE(localOff) !== 0x04034b50) throw new Error('ZIP kharab hai');
+    const lNameLen = buffer.readUInt16LE(localOff + 26);
+    const lExtraLen = buffer.readUInt16LE(localOff + 28);
+    const dataStart = localOff + 30 + lNameLen + lExtraLen;
+    const comp = buffer.subarray(dataStart, dataStart + compSize);
+    let data;
+    if (method === 0) data = Buffer.from(comp);
+    else if (method === 8) data = zlib.inflateRawSync(comp, { maxOutputLength: MAX_EXTRACTED });
+    else throw new Error('ZIP ka ye tareeka support nahi (method ' + method + ')');
+    if (data.length !== rawSize && rawSize !== 0xffffffff) { /* kuch zip me size 0 hota hai, data hi sach hai */ }
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, data);
+  }
+}
+
+// ek hi upar wala folder ho to use andar ghus jao (GitHub zip jaisa)
+function unwrapSingleFolder(dir) {
+  const entries = fs.readdirSync(dir).filter(e => e !== '__MACOSX');
+  if (entries.length === 1) {
+    const only = path.join(dir, entries[0]);
+    if (fs.statSync(only).isDirectory()) {
+      const hasMarker = ['index.html', 'package.json', 'requirements.txt', 'main.py', 'bot.py', 'index.js', 'server.js']
+        .some(f => fs.existsSync(path.join(only, f)));
+      const rootHas = ['index.html', 'package.json'].some(f => fs.existsSync(path.join(dir, f)));
+      if (hasMarker && !rootHas) return only;
+    }
+  }
+  return dir;
+}
+
+// ---------- detect: static / node / python ----------
+function detect(dir) {
+  const has = f => fs.existsSync(path.join(dir, f));
+  if (has('package.json')) {
+    let pkg = {};
+    try { pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')); } catch (e) {}
+    let entry = null;
+    if (pkg.scripts && pkg.scripts.start) entry = { cmd: 'npm', args: ['start'] };
+    else {
+      const cand = [pkg.main, 'index.js', 'server.js', 'bot.js', 'app.js', 'main.js'].filter(Boolean);
+      const found = cand.find(f => has(f));
+      if (found) entry = { cmd: 'node', args: [found] };
+    }
+    if (!entry) throw new Error('package.json hai par start script / index.js nahi mila');
+    return { type: 'node', entry, install: true };
+  }
+  const pyEntry = ['main.py', 'bot.py', 'app.py', 'index.py'].find(f => has(f));
+  if (has('requirements.txt') || pyEntry) {
+    if (!pyEntry) throw new Error('requirements.txt hai par main.py / bot.py nahi mila');
+    return { type: 'python', entry: { cmd: 'python', args: [pyEntry] }, install: has('requirements.txt') };
+  }
+  const jsEntry = ['index.js', 'server.js', 'bot.js'].find(f => has(f));
+  if (jsEntry) return { type: 'node', entry: { cmd: 'node', args: [jsEntry] }, install: false };
+  if (has('index.html')) return { type: 'static', entry: null, install: false };
+  const html = fs.readdirSync(dir).find(f => f.toLowerCase().endsWith('.html'));
+  if (html) return { type: 'static', entry: null, install: false, indexFile: html };
+  throw new Error('Samajh nahi aaya: index.html (site), package.json/index.js (Node), ya main.py (Python) chahiye');
+}
+
+// ---------- install + run ----------
+function runInstall(slug) {
+  return new Promise(resolve => {
+    const meta = apps[slug];
+    const dir = meta.workDir;
+    let cmd, args;
+    if (meta.type === 'node') { cmd = 'npm'; args = ['install', '--omit=dev', '--no-audit', '--no-fund']; }
+    else if (meta.type === 'python') {
+      // venv bana kar usi me package, system ganda nahi hota
+      const venv = path.join(appDir(slug), 'venv');
+      if (!fs.existsSync(path.join(venv, 'bin', 'python'))) {
+        pushLog(slug, 'Python venv ban raha hai...');
+        const mk = spawn('python3', ['-m', 'venv', venv], { cwd: dir });
+        mk.stdout.on('data', d => pushLog(slug, d.toString()));
+        mk.stderr.on('data', d => pushLog(slug, d.toString()));
+        mk.on('close', code => {
+          if (code !== 0) { pushLog(slug, 'venv nahi bana, system python use hoga'); return pipInstall('python3'); }
+          pipInstall(path.join(venv, 'bin', 'python'));
+        });
+        mk.on('error', () => pipInstall('python3'));
+        return;
+      }
+      return pipInstall(path.join(venv, 'bin', 'python'));
+      function pipInstall(py) {
+        pushLog(slug, 'pip install -r requirements.txt ...');
+        const p = spawn(py, ['-m', 'pip', 'install', '-r', 'requirements.txt', '--quiet'], { cwd: dir });
+        const timer = setTimeout(() => { p.kill('SIGKILL'); }, INSTALL_TIMEOUT);
+        p.stdout.on('data', d => pushLog(slug, d.toString()));
+        p.stderr.on('data', d => pushLog(slug, d.toString()));
+        p.on('close', code => { clearTimeout(timer); pushLog(slug, code === 0 ? 'Package install ho gaya ✅' : 'pip install fail (code ' + code + ')'); resolve(code === 0); });
+        p.on('error', e => { clearTimeout(timer); pushLog(slug, 'pip error: ' + e.message); resolve(false); });
+      }
+    } else return resolve(true);
+
+    pushLog(slug, 'npm install chal raha hai...');
+    const p = spawn(cmd, args, { cwd: dir, env: { ...process.env, CI: 'true' } });
+    const timer = setTimeout(() => { p.kill('SIGKILL'); pushLog(slug, 'Install time khatm (15 minute)'); }, INSTALL_TIMEOUT);
+    p.stdout.on('data', d => pushLog(slug, d.toString()));
+    p.stderr.on('data', d => pushLog(slug, d.toString()));
+    p.on('close', code => { clearTimeout(timer); pushLog(slug, code === 0 ? 'Package install ho gaya ✅' : 'npm install fail (code ' + code + ')'); resolve(code === 0); });
+    p.on('error', e => { clearTimeout(timer); pushLog(slug, 'npm error: ' + e.message); resolve(false); });
+  });
+}
+
+function startApp(slug, isRestart) {
+  const meta = apps[slug];
+  if (!meta || meta.type === 'static') { if (meta) { meta.status = 'running'; saveMeta(); } return; }
+  const existing = running.get(slug);
+  if (existing && existing.child && existing.child.exitCode === null && existing.child.signalCode === null) return;
+
+  let cmd = meta.entry.cmd, args = meta.entry.args.slice();
+  if (meta.type === 'python') {
+    const venvPy = path.join(appDir(slug), 'venv', 'bin', 'python');
+    cmd = fs.existsSync(venvPy) ? venvPy : 'python3';
+  }
+  const env = {
+    ...process.env,
+    ...(meta.env || {}),
+    PORT: String(meta.port),
+    HOST: '127.0.0.1',
+    RTF_APP_NAME: meta.name,
+    RTF_APP_URL_PATH: '/apps/' + slug + '/',
+    PYTHONUNBUFFERED: '1',
+  };
+  pushLog(slug, '▶ Start: ' + cmd + ' ' + args.join(' ') + '  (port ' + meta.port + ')');
+  const child = spawn(cmd, args, { cwd: meta.workDir, env, detached: process.platform !== 'win32' });
+  const rec = { child, startedAt: Date.now(), restarts: isRestart ? ((existing && existing.restarts) || 0) + 1 : 0, stopping: false, restartTimer: null };
+  running.set(slug, rec);
+  meta.status = 'running'; meta.pid = child.pid; meta.startedAt = rec.startedAt; meta.restarts = rec.restarts;
+  saveMeta();
+
+  child.stdout.on('data', d => pushLog(slug, d.toString()));
+  child.stderr.on('data', d => pushLog(slug, d.toString()));
+  child.on('error', e => pushLog(slug, 'Start error: ' + e.message));
+  child.on('close', (code, signal) => {
+    pushLog(slug, '■ Band hua (code ' + code + (signal ? ', ' + signal : '') + ')');
+    const cur = running.get(slug);
+    if (!cur || cur.child !== child) return;
+    meta.pid = null;
+    if (cur.stopping || !apps[slug]) { meta.status = 'stopped'; saveMeta(); return; }
+    // crash auto-restart, badhte wait ke saath
+    if (cur.restarts < MAX_RESTARTS) {
+      const wait = Math.min(30000, 2000 * Math.pow(2, cur.restarts));
+      meta.status = 'restarting'; saveMeta();
+      pushLog(slug, 'Crash! ' + Math.round(wait / 1000) + ' second me auto-restart (' + (cur.restarts + 1) + '/' + MAX_RESTARTS + ')');
+      cur.restartTimer = setTimeout(() => { if (apps[slug] && !cur.stopping) startApp(slug, true); }, wait);
+    } else {
+      meta.status = 'crashed'; saveMeta();
+      pushLog(slug, 'Baar-baar crash ho raha hai, auto-restart band. Log dekho, fix karke Restart dabao.');
+    }
+  });
+}
+
+function killTree(child, signal) {
+  // npm start ke neeche asli node bhi band ho, isliye pura process group
+  try { if (process.platform !== 'win32' && child.pid) process.kill(-child.pid, signal); else child.kill(signal); }
+  catch (e) { try { child.kill(signal); } catch (_) {} }
+}
+function stopApp(slug) {
+  const meta = apps[slug];
+  const rec = running.get(slug);
+  if (rec) {
+    rec.stopping = true;
+    if (rec.restartTimer) clearTimeout(rec.restartTimer);
+    if (rec.child && rec.child.exitCode === null) {
+      killTree(rec.child, 'SIGTERM');
+      setTimeout(() => killTree(rec.child, 'SIGKILL'), 4000).unref();
+    }
+  }
+  if (meta) { meta.status = 'stopped'; meta.pid = null; saveMeta(); }
+  pushLog(slug, '■ Stop kiya gaya');
+}
+
+async function deployApp(slug) {
+  const meta = apps[slug];
+  meta.status = 'installing'; saveMeta();
+  pushLog(slug, 'Type pehchana: ' + meta.type.toUpperCase());
+  if (meta.install && !meta.installed) {
+    const ok = await runInstall(slug);
+    if (!ok) { meta.status = 'error'; saveMeta(); return; }
+    meta.installed = true; saveMeta();
+  }
+  if (!apps[slug]) return;
+  if (meta.type === 'static') { meta.status = 'running'; meta.startedAt = Date.now(); saveMeta(); pushLog(slug, 'Static site live hai ✅'); }
+  else startApp(slug, false);
+}
+
+// ---------- HTTP helpers ----------
+function sendJson(res, code, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+function readBody(req, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0;
+    req.on('data', c => { size += c.length; if (size > limit) { reject(new Error('File bahut badi hai (max ' + Math.round(limit/1048576) + ' MB)')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+function parseMultipart(buffer, contentType) {
+  const m = contentType.match(/boundary=(.+)$/);
+  if (!m) throw new Error('Form data kharab hai');
+  const boundary = Buffer.from('--' + m[1].trim());
+  const fields = {}, files = {};
+  let start = buffer.indexOf(boundary);
+  while (start !== -1) {
+    start += boundary.length;
+    if (buffer[start] === 45 && buffer[start + 1] === 45) break; // --
+    if (buffer[start] === 13 && buffer[start + 1] === 10) start += 2;
+    const headerEnd = buffer.indexOf('\r\n\r\n', start);
+    if (headerEnd === -1) break;
+    const header = buffer.toString('utf8', start, headerEnd);
+    const dataStart = headerEnd + 4;
+    let end = buffer.indexOf(boundary, dataStart);
+    if (end === -1) break;
+    let dataEnd = end;
+    if (buffer[dataEnd - 2] === 13 && buffer[dataEnd - 1] === 10) dataEnd -= 2;
+    const nameM = header.match(/name="([^"]+)"/);
+    const fileM = header.match(/filename="([^"]*)"/);
+    if (nameM) {
+      if (fileM && fileM[1]) files[nameM[1]] = { filename: path.basename(fileM[1]), data: buffer.subarray(dataStart, dataEnd) };
+      else fields[nameM[1]] = buffer.toString('utf8', dataStart, dataEnd);
+    }
+    start = end;
+  }
+  return { fields, files };
+}
+const MIME = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp', '.mp3': 'audio/mpeg', '.mp4': 'video/mp4', '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2', '.woff': 'font/woff' };
+
+function publicMeta(meta) {
+  const rec = running.get(meta.slug);
+  return {
+    slug: meta.slug, name: meta.name, type: meta.type, status: meta.status,
+    port: meta.port, path: '/apps/' + meta.slug + '/',
+    createdAt: meta.createdAt, startedAt: meta.startedAt || null,
+    uptimeMs: meta.status === 'running' && meta.startedAt ? Date.now() - meta.startedAt : 0,
+    restarts: meta.restarts || 0, pid: meta.pid || null,
+    envKeys: Object.keys(meta.env || {}),
+  };
+}
+function parseEnvText(text) {
+  const env = {};
+  for (const line of String(text || '').split('\n')) {
+    const t = line.trim();
+    if (!t || t.startsWith('#')) continue;
+    const i = t.indexOf('=');
+    if (i < 1) continue;
+    const key = t.slice(0, i).trim();
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) env[key] = t.slice(i + 1).trim();
+  }
+  return env;
+}
+
+// ---------- server ----------
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const pathname = decodeURIComponent(url.pathname);
+  try {
+    // health (public)
+    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 1, apps: Object.keys(apps).length });
+
+    // hosted app proxy / static (public URL)
+    const appMatch = pathname.match(/^\/apps\/([a-z0-9-]+)(\/.*)?$/);
+    if (appMatch) {
+      const slug = appMatch[1];
+      const meta = apps[slug];
+      if (!meta) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }); return res.end('Ye app nahi mila'); }
+      const rest = appMatch[2] || '/';
+      if (meta.type === 'static') {
+        let rel = rest === '/' ? (meta.indexFile || 'index.html') : rest.slice(1);
+        const target = path.resolve(meta.workDir, rel);
+        if (!target.startsWith(path.resolve(meta.workDir) + path.sep) && target !== path.resolve(meta.workDir)) {
+          res.writeHead(403); return res.end('Mana hai');
+        }
+        let file = target;
+        if (fs.existsSync(file) && fs.statSync(file).isDirectory()) file = path.join(file, 'index.html');
+        if (!fs.existsSync(file)) { // SPA fallback
+          file = path.join(meta.workDir, meta.indexFile || 'index.html');
+          if (!fs.existsSync(file)) { res.writeHead(404); return res.end('Page nahi mila'); }
+        }
+        res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+        return fs.createReadStream(file).pipe(res);
+      }
+      // node/python proxy
+      if (meta.status !== 'running') {
+        res.writeHead(503, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end('<h2>App abhi ' + meta.status + ' hai</h2><p>Thodi der me phir kholo. Bot hai to ye page zaroori nahi, bot Telegram par chal raha hoga.</p>');
+      }
+      const proxyReq = http.request({
+        hostname: '127.0.0.1', port: meta.port, path: rest + url.search, method: req.method,
+        headers: { ...req.headers, host: '127.0.0.1:' + meta.port, 'x-forwarded-for': req.socket.remoteAddress || '', 'x-forwarded-proto': 'https' },
+      }, proxyRes => { res.writeHead(proxyRes.statusCode, proxyRes.headers); proxyRes.pipe(res); });
+      proxyReq.on('error', () => { if (!res.headersSent) { res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' }); } res.end('App jawab nahi de raha (bot polling mode me ho sakta hai, ye normal hai)'); });
+      req.pipe(proxyReq);
+      return;
+    }
+
+    // dashboard page
+    if (pathname === '/' || pathname === '/index.html') {
+      const file = path.join(PUBLIC_DIR, 'index.html');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' });
+      return fs.createReadStream(file).pipe(res);
+    }
+
+    // login
+    if (pathname === '/api/login' && req.method === 'POST') {
+      const ip = req.socket.remoteAddress || '?';
+      if (loginBlocked(ip)) return sendJson(res, 429, { error: 'Bahut galat koshish, 10 minute ruko' });
+      const body = JSON.parse((await readBody(req, 10000)).toString() || '{}');
+      if (!timingEq(body.password || '', HOST_PASSWORD)) {
+        const r = loginFails.get(ip) || { count: 0, at: Date.now() };
+        r.count++; r.at = Date.now(); loginFails.set(ip, r);
+        return sendJson(res, 401, { error: 'Password galat hai' });
+      }
+      loginFails.delete(ip);
+      res.setHeader('Set-Cookie', 'rtfhost=' + encodeURIComponent(makeSession()) + '; HttpOnly; Path=/; SameSite=Lax; Max-Age=' + 7 * 24 * 3600);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (pathname === '/api/logout' && req.method === 'POST') {
+      res.setHeader('Set-Cookie', 'rtfhost=; HttpOnly; Path=/; Max-Age=0');
+      return sendJson(res, 200, { ok: true });
+    }
+    if (pathname === '/api/me') return sendJson(res, 200, { loggedIn: checkSession(req) });
+
+    // iske baad sab password ke peeche
+    if (pathname.startsWith('/api/')) {
+      if (!checkSession(req)) return sendJson(res, 401, { error: 'Pehle password se login karo' });
+
+      if (pathname === '/api/apps' && req.method === 'GET') {
+        return sendJson(res, 200, { apps: Object.values(apps).map(publicMeta).sort((a, b) => b.createdAt - a.createdAt) });
+      }
+
+      // upload + deploy
+      if (pathname === '/api/apps' && req.method === 'POST') {
+        const body = await readBody(req, MAX_UPLOAD + 1024 * 1024);
+        const { fields, files } = parseMultipart(body, req.headers['content-type'] || '');
+        const file = files.file;
+        if (!file || !file.data.length) return sendJson(res, 400, { error: 'ZIP ya code file chuno' });
+        const name = (fields.name || file.filename.replace(/\.[^.]+$/, '')).slice(0, 60);
+        const slug = slugify(name);
+        const dir = codeDir(slug);
+        fs.mkdirSync(dir, { recursive: true });
+        try {
+          const lower = file.filename.toLowerCase();
+          if (lower.endsWith('.zip')) extractZip(file.data, dir);
+          else if (/\.(html|js|py|json|txt|css)$/.test(lower)) fs.writeFileSync(path.join(dir, path.basename(lower)), file.data);
+          else throw new Error('Sirf .zip, .html, .js, .py file chalegi');
+        } catch (e) {
+          fs.rmSync(appDir(slug), { recursive: true, force: true });
+          return sendJson(res, 400, { error: e.message });
+        }
+        const workDir = unwrapSingleFolder(dir);
+        let detected;
+        try { detected = detect(workDir); }
+        catch (e) { fs.rmSync(appDir(slug), { recursive: true, force: true }); return sendJson(res, 400, { error: e.message }); }
+
+        const env = parseEnvText(fields.env || '');
+        if (fields.tokenName && fields.tokenValue) {
+          const key = fields.tokenName.trim();
+          if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) env[key] = fields.tokenValue;
+        }
+        apps[slug] = {
+          slug, name, type: detected.type, entry: detected.entry, install: detected.install,
+          indexFile: detected.indexFile || null, workDir, port: nextPort(),
+          status: 'installing', createdAt: Date.now(), startedAt: null, restarts: 0, pid: null, env,
+        };
+        saveMeta();
+        pushLog(slug, 'Upload mil gaya: ' + file.filename + ' (' + Math.round(file.data.length / 1024) + ' KB)');
+        deployApp(slug).catch(e => pushLog(slug, 'Deploy error: ' + e.message));
+        return sendJson(res, 201, { app: publicMeta(apps[slug]) });
+      }
+
+      const m = pathname.match(/^\/api\/apps\/([a-z0-9-]+)(?:\/(start|stop|restart|logs|env))?$/);
+      if (m) {
+        const slug = m[1], action = m[2];
+        const meta = apps[slug];
+        if (!meta) return sendJson(res, 404, { error: 'App nahi mila' });
+
+        if (!action && req.method === 'DELETE') {
+          stopApp(slug);
+          delete apps[slug]; saveMeta();
+          setTimeout(() => fs.rmSync(appDir(slug), { recursive: true, force: true }), 500);
+          logBuffers.delete(slug);
+          return sendJson(res, 200, { ok: true });
+        }
+        if (action === 'start' && req.method === 'POST') {
+          const rec = running.get(slug);
+          if (rec) { rec.restarts = 0; rec.stopping = false; }
+          meta.restarts = 0;
+          deployApp(slug).catch(e => pushLog(slug, e.message));
+          return sendJson(res, 200, { ok: true });
+        }
+        if (action === 'stop' && req.method === 'POST') { stopApp(slug); return sendJson(res, 200, { ok: true }); }
+        if (action === 'restart' && req.method === 'POST') {
+          stopApp(slug);
+          setTimeout(() => { const r = running.get(slug); if (r) { r.restarts = 0; r.stopping = false; } meta.restarts = 0; deployApp(slug).catch(e => pushLog(slug, e.message)); }, 800);
+          return sendJson(res, 200, { ok: true });
+        }
+        if (action === 'env' && req.method === 'POST') {
+          const body = JSON.parse((await readBody(req, 20000)).toString() || '{}');
+          const env = parseEnvText(body.env || '');
+          if (body.tokenName && body.tokenValue) {
+            const key = String(body.tokenName).trim();
+            if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) env[key] = String(body.tokenValue);
+          }
+          meta.env = { ...(meta.env || {}), ...env };
+          saveMeta();
+          pushLog(slug, 'Env setting badli: ' + Object.keys(env).join(', ') + ' (value chhupi hai)');
+          return sendJson(res, 200, { ok: true, envKeys: Object.keys(meta.env) });
+        }
+        if (action === 'logs' && req.method === 'GET') {
+          if (url.searchParams.get('stream') === '1') {
+            res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
+            for (const line of (logBuffers.get(slug) || [])) res.write('data: ' + JSON.stringify(line) + '\n\n');
+            let set = logListeners.get(slug);
+            if (!set) { set = new Set(); logListeners.set(slug, set); }
+            set.add(res);
+            const ping = setInterval(() => { try { res.write(': ping\n\n'); } catch (e) {} }, 25000);
+            req.on('close', () => { clearInterval(ping); set.delete(res); });
+            return;
+          }
+          return sendJson(res, 200, { logs: logBuffers.get(slug) || [] });
+        }
+      }
+      return sendJson(res, 404, { error: 'Rasta nahi mila' });
+    }
+
+    res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('Page nahi mila');
+  } catch (e) {
+    if (!res.headersSent) sendJson(res, 500, { error: e.message });
+    else try { res.end(); } catch (_) {}
+  }
+});
+
+server.listen(PORT, () => {
+  console.log('RTF Host chal raha hai: http://localhost:' + PORT);
+  // pehle se bane app wapas chalao
+  for (const meta of Object.values(apps)) {
+    if (meta.status === 'running' || meta.status === 'restarting' || meta.status === 'installing') {
+      pushLog(meta.slug, 'Server restart ke baad app wapas chalu ho raha hai');
+      deployApp(meta.slug).catch(e => pushLog(meta.slug, e.message));
+    }
+  }
+});
+process.on('SIGTERM', () => { for (const slug of running.keys()) stopApp(slug); process.exit(0); });
+process.on('SIGINT', () => { for (const slug of running.keys()) stopApp(slug); process.exit(0); });

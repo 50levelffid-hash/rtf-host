@@ -1,0 +1,1 @@
+{"description":"RTF Host - apna chhota hosting server: static site, Node bot, Python bot","engines":{"node":">=18"},"license":"MIT","main":"server.js","name":"rtf-host","scripts":{"start":"node server.js","test":"node test.js"},"version":"1.0.0"}
