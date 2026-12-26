@@ -3,47 +3,113 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b1220">
 <title>RTF Host — Apna Hosting Server</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
-  *{box-sizing:border-box} body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0b0f17;color:#e8edf5}
-  header{background:linear-gradient(135deg,#131c2e,#0e2a3a);padding:22px 18px;border-bottom:2px solid #f5b301}
-  h1{margin:0;font-size:30px;letter-spacing:.5px} h1 span{color:#f5b301}
-  .sub{color:#9fb0c3;margin-top:4px;font-size:14px}
-  main{max-width:980px;margin:0 auto;padding:18px 14px 60px}
-  .card{background:#131b29;border:1px solid #243248;border-radius:16px;padding:18px;margin:16px 0;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  :root{--bg:#070c16;--card:#101a2c;--card2:#0c1524;--line:#22334f;--text:#eaf0fa;--muted:#94a8c2;--gold:#f5b301;--green:#4ade80;--red:#fb7185;--blue:#38bdf8;--yellow:#facc15}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(900px 420px at 85% -80px,rgba(56,189,248,.16),transparent 60%),radial-gradient(800px 400px at 5% -60px,rgba(245,179,1,.13),transparent 60%),var(--bg);color:var(--text);min-height:100vh}
+  header{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:rgba(9,15,27,.86);border-bottom:1px solid var(--line)}
+  .head{max-width:1060px;margin:0 auto;padding:14px 16px;display:flex;gap:14px;align-items:center}
+  .logo{width:52px;height:52px;border-radius:14px;box-shadow:0 8px 24px rgba(245,179,1,.25);animation:float 3.2s ease-in-out infinite}
+  @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+  h1{margin:0;font-size:28px;letter-spacing:.6px;line-height:1}h1 span{color:var(--gold)}
+  .sub{color:var(--muted);margin-top:5px;font-size:13.5px;line-height:1.45}
+  .ver{margin-left:auto;text-align:right;color:var(--muted);font-size:12px;white-space:nowrap}
+  .ver b{color:var(--green)}
+  main{max-width:1060px;margin:0 auto;padding:16px 14px 70px}
+  .card{background:linear-gradient(180deg,rgba(255,255,255,.025),transparent),var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:16px 0;box-shadow:0 14px 34px rgba(0,0,0,.38);animation:rise .45s ease both}
+  @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
   h2{margin:0 0 12px;font-size:19px}
-  label{display:block;font-size:13px;color:#9fb0c3;margin:12px 0 5px}
-  input,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #2c3d59;background:#0b1220;color:#fff;font-size:15px}
-  textarea{min-height:74px;font-family:ui-monospace,monospace;font-size:13px}
-  button{cursor:pointer;border:0;border-radius:10px;padding:11px 18px;font-size:15px;font-weight:700}
-  .gold{background:#f5b301;color:#111} .ghost{background:#1d2a40;color:#dbe6f5;border:1px solid #2c3d59}
-  .danger{background:#3a1620;color:#ff8fa3;border:1px solid #6e2436} .small{padding:8px 12px;font-size:13px}
-  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-  .app{border:1px solid #243248;border-radius:14px;padding:14px;margin:12px 0;background:#0f1726}
-  .app h3{margin:0;font-size:18px}
-  .badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:800;vertical-align:middle;margin-left:8px}
-  .running{background:#0d3a24;color:#4ade80}.stopped{background:#333;color:#bbb}.installing,.restarting{background:#3a2f0d;color:#facc15}
-  .crashed,.error{background:#3a1620;color:#ff8fa3}.type{background:#16324a;color:#7dd3fc}
-  .meta{color:#9fb0c3;font-size:13px;margin:7px 0;line-height:1.7;word-break:break-all}
-  .meta a{color:#f5b301}
-  pre{background:#05080f;border:1px solid #1e2c44;border-radius:12px;padding:12px;height:300px;overflow:auto;font-size:12.5px;line-height:1.55;color:#b7f7c9;white-space:pre-wrap;word-break:break-word}
-  .hint{color:#8fa3ba;font-size:13px;line-height:1.6}
-  .err{color:#ff8fa3;font-weight:700;margin-top:10px}
-  .ok{color:#4ade80;font-weight:700;margin-top:10px}
-  #loginBox{max-width:420px;margin:40px auto}
-  .stats{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
-  .stat{background:#0f1726;border:1px solid #243248;border-radius:12px;padding:10px 16px;min-width:110px}
-  .stat b{font-size:22px;display:block}.stat span{color:#9fb0c3;font-size:12px}
+  label{display:block;font-size:13px;color:var(--muted);margin:13px 0 5px}
+  input,textarea,select{width:100%;padding:12px;border-radius:11px;border:1px solid #2c3d59;background:#08101f;color:#fff;font-size:15px;outline:none;transition:border-color .15s,box-shadow .15s}
+  input:focus,textarea:focus,select:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(245,179,1,.18)}
+  textarea{min-height:72px;font-family:ui-monospace,monospace;font-size:13px;resize:vertical}
+  button{cursor:pointer;border:0;border-radius:11px;padding:11px 17px;font-size:15px;font-weight:750;transition:transform .12s,filter .12s}
+  button:hover{filter:brightness(1.12)}button:active{transform:scale(.97)}button:disabled{opacity:.55;cursor:wait}
+  .gold{background:linear-gradient(135deg,#ffd34d,var(--gold));color:#141000}
+  .ghost{background:#1b2a44;color:#dbe6f5;border:1px solid #2c3d59}
+  .danger{background:#3a1620;color:#ff9db0;border:1px solid #6e2436}
+  .small{padding:8px 12px;font-size:13px;border-radius:9px}
+  .row{display:flex;gap:9px;flex-wrap:wrap;align-items:center}
+  .hint{color:#8fa3ba;font-size:13px;line-height:1.65}
+  .err{color:var(--red);font-weight:700;margin-top:10px;line-height:1.5}
+  .ok{color:var(--green);font-weight:700;margin-top:10px;line-height:1.6;word-break:break-all}
+  #loginBox{max-width:430px;margin:44px auto}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-top:4px}
+  .stat{background:var(--card2);border:1px solid var(--line);border-radius:15px;padding:13px 14px;animation:rise .45s ease both}
+  .stat b{font-size:24px;display:block;line-height:1.1}.stat span{color:var(--muted);font-size:12px}
+  .serverGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px 22px}
+  .meter{font-size:13px;color:var(--muted)}
+  .meter .row{justify-content:space-between;margin-bottom:5px}
+  .meter b{color:var(--text)}
+  .bar{height:9px;background:#08101f;border:1px solid #243650;border-radius:999px;overflow:hidden}
+  .bar i{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--blue),var(--green));transition:width .6s ease}
+  .bar i.warn{background:linear-gradient(90deg,var(--yellow),#fb923c)}
+  .drop{border:1.8px dashed #36507a;border-radius:15px;padding:18px;text-align:center;background:rgba(56,189,248,.045);transition:.15s;cursor:pointer}
+  .drop:hover,.drop.over{border-color:var(--gold);background:rgba(245,179,1,.07)}
+  .drop .big{font-size:30px}.drop b{display:block;margin:5px 0 2px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+  .chip{padding:8px 14px;border-radius:999px;background:#16233a;color:#c7d5ea;border:1px solid #2a3e5f;font-size:13.5px;font-weight:700}
+  .chip.on{background:var(--gold);color:#141000;border-color:var(--gold)}
+  .toolbar{display:grid;grid-template-columns:1fr 170px;gap:10px}
+  .app{border:1px solid var(--line);border-radius:16px;padding:15px;margin:12px 0;background:linear-gradient(180deg,rgba(255,255,255,.02),transparent),var(--card2);animation:rise .4s ease both}
+  .app h3{margin:0;font-size:18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .dot{width:11px;height:11px;border-radius:50%;background:#64748b;flex:none}
+  .dot.running{background:var(--green);box-shadow:0 0 0 0 rgba(74,222,128,.55);animation:pulse 1.8s infinite}
+  .dot.installing,.dot.restarting{background:var(--yellow);animation:pulse 1.1s infinite}
+  .dot.crashed,.dot.error{background:var(--red)}
+  @keyframes pulse{70%{box-shadow:0 0 0 8px transparent}100%{box-shadow:0 0 0 0 transparent}}
+  .badge{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:850;letter-spacing:.3px}
+  .badge.running{background:#0d3a24;color:var(--green)}.badge.stopped{background:#2a3342;color:#cbd5e1}
+  .badge.installing,.badge.restarting{background:#3a2f0d;color:var(--yellow)}
+  .badge.crashed,.badge.error{background:#3a1620;color:#ff9db0}.badge.type{background:#12314a;color:#7dd3fc}
+  .meta{color:var(--muted);font-size:13px;margin:9px 0;line-height:1.85;word-break:break-all}
+  .meta a{color:var(--gold);text-decoration:none}.meta a:hover{text-decoration:underline}
+  .urlRow{display:flex;gap:8px;align-items:center;background:#08101f;border:1px solid #22334f;border-radius:11px;padding:8px 10px;margin:9px 0}
+  .urlRow code{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fcd34d;font-size:13px}
+  pre{background:#04070e;border:1px solid #1e2c44;border-radius:13px;padding:13px;height:320px;overflow:auto;font-size:12.5px;line-height:1.55;color:#b7f7c9;white-space:pre-wrap;word-break:break-word;margin:10px 0 0}
+  pre mark{background:var(--gold);color:#111;border-radius:3px;padding:0 2px}
+  .modalWrap{position:fixed;inset:0;background:rgba(2,6,14,.72);backdrop-filter:blur(5px);z-index:50;display:none;align-items:flex-end;justify-content:center;padding:0}
+  .modalWrap.open{display:flex}
+  .modal{background:#111c2f;border:1px solid #2c4266;border-radius:20px 20px 0 0;width:100%;max-width:640px;max-height:92vh;overflow:auto;padding:20px;animation:sheet .28s ease both}
+  @keyframes sheet{from{transform:translateY(34px);opacity:0}to{transform:none;opacity:1}}
+  .envKey{display:flex;gap:8px;align-items:center;background:#08101f;border:1px solid #22334f;border-radius:11px;padding:9px 11px;margin:7px 0}
+  .envKey code{flex:1;color:#fcd34d;word-break:break-all}
+  .envKey span{color:var(--muted);font-size:12px}
+  #toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,80px);background:#12233d;color:#fff;border:1px solid #36507a;padding:12px 18px;border-radius:13px;font-weight:700;z-index:99;box-shadow:0 16px 40px rgba(0,0,0,.5);transition:transform .3s;max-width:92vw;text-align:center}
+  #toast.show{transform:translate(-50%,0)}
+  .empty{text-align:center;padding:28px 12px;color:var(--muted)}
+  .empty .big{font-size:40px;display:block;margin-bottom:8px}
+  @media(max-width:640px){
+    .head{padding:12px}.logo{width:46px;height:46px}h1{font-size:24px}.sub{font-size:12.5px}.ver{display:none}
+    main{padding:12px 10px 60px}.card{padding:15px;border-radius:16px}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .serverGrid{grid-template-columns:1fr}
+    .toolbar{grid-template-columns:1fr}
+    .app .row button{flex:1 1 30%}
+    .modal{border-radius:20px 20px 0 0}
+  }
+  @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <header>
-  <h1>🚀 RTF <span>HOST</span></h1>
-  <div class="sub">ZIP ya code file bhejo — site ho ya bot, khud host ho jayega aur URL mil jayega</div>
+  <div class="head">
+    <img class="logo" src="/logo.svg" alt="RTF Host logo">
+    <div>
+      <h1>RTF <span>HOST</span></h1>
+      <div class="sub">ZIP ya code file bhejo — site ho ya bot, khud host ho jayega aur URL mil jayega</div>
+    </div>
+    <div class="ver"><b>● ONLINE</b><br>Version 4</div>
+  </div>
 </header>
 <main>
   <div id="loginBox" class="card" style="display:none">
     <h2>🔐 Password dalo</h2>
+    <div class="hint">Ye sirf tumhara hosting server hai. Password kisi ko mat dena.</div>
     <label>Host password</label>
     <input id="password" type="password" placeholder="••••••••" autocomplete="current-password">
     <div style="height:14px"></div>
@@ -54,19 +120,30 @@
   <div id="dash" style="display:none">
     <div class="stats">
       <div class="stat"><b id="stTotal">0</b><span>Kul app</span></div>
-      <div class="stat"><b id="stRunning">0</b><span>Chal rahe</span></div>
-      <div class="stat"><b id="stCrashed">0</b><span>Crash / band</span></div>
-      <div style="flex:1"></div>
-      <button class="ghost small" onclick="logout()">Logout</button>
+      <div class="stat"><b id="stRunning" style="color:var(--green)">0</b><span>Chal rahe</span></div>
+      <div class="stat"><b id="stCrashed" style="color:var(--red)">0</b><span>Crash / band</span></div>
+      <div class="stat"><b id="stSize">0 KB</b><span>Code size</span></div>
+    </div>
+
+    <div class="card">
+      <div class="row"><h2 style="flex:1;margin:0">🖥️ Server ki halat</h2>
+      <button class="ghost small" onclick="loadStats();loadApps()">🔄 Refresh</button>
+      <button class="ghost small" onclick="logout()">Logout</button></div>
+      <div style="height:14px"></div>
+      <div class="serverGrid" id="serverStats"><div class="hint">Load ho raha hai...</div></div>
     </div>
 
     <div class="card">
       <h2>📦 Naya app host karo</h2>
-      <div class="hint">Static site (<b>.html</b>), Node bot (<b>.js / package.json</b>), Python bot (<b>.py / requirements.txt</b>) — single file ka naam kuch bhi ho chalega, jaise <b>index (1).js</b>. Khud pehchan lega, package khud install karega.</div>
+      <div class="hint">Static site (<b>.html</b>), Node bot (<b>.js / package.json</b>), Python bot (<b>.py / requirements.txt</b>) ya poora <b>ZIP</b> — single file ka naam kuch bhi ho chalega, jaise <b>index (1).js</b>. Khud pehchan lega, package khud install karega.</div>
       <label>App ka naam</label>
       <input id="appName" placeholder="Jaise: Mera Bot">
       <label>ZIP ya code file (max 150 MB)</label>
-      <input id="appFile" type="file" accept=".zip,.html,.js,.py">
+      <div class="drop" id="dropZone" onclick="document.getElementById('appFile').click()">
+        <span class="big">📁</span><b id="dropText">File chuno ya yahan girao</b>
+        <span class="hint">.zip &nbsp;•&nbsp; .html &nbsp;•&nbsp; .js &nbsp;•&nbsp; .py</span>
+      </div>
+      <input id="appFile" type="file" accept=".zip,.html,.htm,.js,.py" style="display:none">
       <label>Token / secret (masked — chat me kabhi mat bhejo)</label>
       <div class="row">
         <input id="tokenName" placeholder="BOT_TOKEN" style="flex:1;min-width:130px">
@@ -75,152 +152,340 @@
       <label>Aur env setting (ek line me ek, KEY=value)</label>
       <textarea id="envText" placeholder="ADMIN_ID=123456&#10;CHANNEL=@mychannel"></textarea>
       <div style="height:14px"></div>
-      <button class="gold" id="deployBtn" onclick="deploy()">🚀 Host karo</button>
-      <div id="upWrap" style="display:none;margin-top:12px"><div style="background:#0b1220;border:1px solid #2c3d59;border-radius:999px;overflow:hidden;height:18px"><div id="upBar" style="height:100%;width:0;background:linear-gradient(90deg,#f5b301,#4ade80);transition:width .2s"></div></div><div id="upText" class="hint" style="margin-top:6px"></div></div><div id="deployMsg"></div>
+      <button class="gold" id="deployBtn" style="width:100%" onclick="deploy()">🚀 Host karo</button>
+      <div id="upWrap" style="display:none;margin-top:12px">
+        <div class="bar" style="height:18px"><i id="upBar"></i></div>
+        <div id="upText" class="hint" style="margin-top:6px"></div>
+      </div>
+      <div id="deployMsg"></div>
     </div>
 
     <div class="card">
-      <h2>🖥️ Mere app</h2>
+      <h2>🚀 Mere app</h2>
+      <div class="toolbar">
+        <input id="searchBox" type="search" placeholder="🔍 App dhundho — naam likho..." oninput="renderApps()">
+        <select id="typeFilter" onchange="renderApps()">
+          <option value="">Sab type</option><option value="node">🟢 Node</option>
+          <option value="python">🐍 Python</option><option value="static">🌐 Site</option>
+        </select>
+      </div>
+      <div class="chips" id="statusChips">
+        <button class="chip on" data-status="" onclick="setStatus(this)">Sab</button>
+        <button class="chip" data-status="running" onclick="setStatus(this)">🟢 Chal rahe</button>
+        <button class="chip" data-status="stopped" onclick="setStatus(this)">⏹ Band</button>
+        <button class="chip" data-status="crashed" onclick="setStatus(this)">💥 Crash</button>
+        <button class="chip" data-status="installing" onclick="setStatus(this)">📥 Install ho raha</button>
+      </div>
       <div id="apps"><div class="hint">Load ho raha hai...</div></div>
     </div>
 
     <div class="card" id="logCard" style="display:none">
       <div class="row"><h2 style="flex:1;margin:0">📜 Live logs — <span id="logTitle"></span></h2>
+      <button class="ghost small" onclick="downloadLogs()">⬇ Download</button>
       <button class="ghost small" onclick="closeLogs()">Band karo</button></div>
-      <div style="height:10px"></div>
+      <label>Logs me dhundho</label>
+      <input id="logSearch" type="search" placeholder="Jaise: error, start, crash..." oninput="renderLogs()">
       <pre id="logBox"></pre>
+      <div class="hint" id="logCount" style="margin-top:7px"></div>
     </div>
   </div>
 </main>
+
+<div class="modalWrap" id="envModal">
+  <div class="modal">
+    <div class="row"><h2 style="flex:1;margin:0">🔑 Env setting — <span id="envTitle"></span></h2>
+    <button class="ghost small" onclick="closeEnv()">✕ Band</button></div>
+    <div class="hint" style="margin-top:8px">Value kabhi screen par wapas nahi dikhti. Nayi value likhoge to purani badal jayegi.</div>
+    <label>Abhi lagi setting</label>
+    <div id="envKeys"><div class="hint">Koi setting nahi hai</div></div>
+    <label>Nayi setting jodo / badlo</label>
+    <div class="row">
+      <input id="envNewKey" placeholder="BOT_TOKEN" style="flex:1;min-width:130px">
+      <input id="envNewVal" type="password" placeholder="value (chhupi rahegi)" style="flex:2;min-width:170px" autocomplete="off">
+    </div>
+    <label>Ya ek saath kai setting (KEY=value, ek line me ek)</label>
+    <textarea id="envBulk" placeholder="ADMIN_ID=123456&#10;CHANNEL=@mychannel"></textarea>
+    <div style="height:14px"></div>
+    <div class="row">
+      <button class="gold" style="flex:1" onclick="saveEnv(true)">💾 Save + Restart</button>
+      <button class="ghost" style="flex:1" onclick="saveEnv(false)">Sirf Save</button>
+    </div>
+    <div id="envMsg"></div>
+  </div>
+</div>
+<input id="replaceFile" type="file" accept=".zip,.html,.htm,.js,.py" style="display:none">
+<div id="toast"></div>
+
 <script>
-let logSource = null, currentLogSlug = null;
-const $ = id => document.getElementById(id);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let logSource=null, currentLogSlug=null, logLines=[], allApps=[], statusFilter='', envSlug=null, replaceSlug=null;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let toastTimer=null;
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2600); }
+function fmtBytes(n){ if(!n) return '0 KB'; const u=['B','KB','MB','GB']; let i=0; while(n>=1024&&i<3){n/=1024;i++;} return (i?n.toFixed(1):n)+' '+u[i]; }
 function fmtUptime(ms){
   if(!ms) return '—';
-  const s = Math.floor(ms/1000), d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60);
+  const s=Math.floor(ms/1000),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
   if(d) return d+' din '+h+' ghante';
   if(h) return h+' ghante '+m+' minute';
-  if(m) return m+' minute';
+  if(m) return m+' minute '+(s%60)+' second';
   return s+' second';
 }
-async function api(path, opts){
-  const r = await fetch(path, opts);
-  const data = await r.json().catch(()=>({}));
-  if(!r.ok) throw new Error(data.error || ('Error '+r.status));
+function fmtDate(ts){ return ts?new Date(ts).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'—'; }
+async function api(path,opts){
+  const r=await fetch(path,opts);
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(data.error||('Error '+r.status));
   return data;
 }
 async function boot(){
-  const me = await api('/api/me');
-  if(me.loggedIn){ $('loginBox').style.display='none'; $('dash').style.display='block'; loadApps(); }
-  else { $('loginBox').style.display='block'; $('dash').style.display='none'; }
+  const me=await api('/api/me');
+  if(me.loggedIn){ $('loginBox').style.display='none'; $('dash').style.display='block'; loadApps(); loadStats(); }
+  else{ $('loginBox').style.display='block'; $('dash').style.display='none'; }
 }
 async function login(){
   $('loginErr').textContent='';
   try{
     await api('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('password').value})});
-    $('password').value=''; boot();
+    $('password').value=''; toast('✅ Login ho gaya'); boot();
   }catch(e){ $('loginErr').textContent=e.message; }
 }
 $('password').addEventListener('keydown',e=>{ if(e.key==='Enter') login(); });
 async function logout(){ await api('/api/logout',{method:'POST'}); closeLogs(); boot(); }
 
-async function deploy(){
-  const f = $('appFile').files[0];
-  const msg = $('deployMsg'); msg.innerHTML='';
-  if(!f){ msg.innerHTML='<div class="err">Pehle ZIP ya code file chuno</div>'; return; }
-  const fd = new FormData();
-  fd.append('name', $('appName').value);
-  fd.append('file', f);
-  fd.append('tokenName', $('tokenName').value);
-  fd.append('tokenValue', $('tokenValue').value);
-  fd.append('env', $('envText').value);
-  $('deployBtn').disabled = true; $('deployBtn').textContent = 'Upload ho raha hai...';
-  $('upWrap').style.display='block';
+// ---------- server stats ----------
+function meter(label,used,total,extra){
+  const pct=total?Math.min(100,Math.round(used/total*100)):0;
+  return '<div class="meter"><div class="row"><span>'+label+'</span><b>'+extra+'</b></div>'+
+    '<div class="bar"><i class="'+(pct>85?'warn':'')+'" style="width:'+pct+'%"></i></div></div>';
+}
+async function loadStats(){
   try{
-    const d = await new Promise((resolve,reject)=>{
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST','/api/apps');
-      xhr.upload.onprogress = e=>{
-        if(e.lengthComputable){
-          const pct = Math.round(e.loaded/e.total*100);
-          $('upBar').style.width = pct+'%';
-          $('upText').textContent = 'Upload: '+pct+'% ('+(e.loaded/1048576).toFixed(1)+' / '+(e.total/1048576).toFixed(1)+' MB)';
-          if(pct>=100) $('upText').textContent='Upload pura, ab package install + start ho raha hai... bade project me time lagega, logs dekho.';
-        }
-      };
-      xhr.onload = ()=>{ let data={}; try{data=JSON.parse(xhr.responseText)}catch(e){} if(xhr.status>=200&&xhr.status<300) resolve(data); else reject(new Error(data.error||('Error '+xhr.status))); };
-      xhr.onerror = ()=>reject(new Error('Upload fail, net check karo'));
-      xhr.send(fd);
-    });
-    $('tokenValue').value='';
-    msg.innerHTML='<div class="ok">✅ Host ho raha hai! URL: <a href="'+d.app.path+'" target="_blank" style="color:#f5b301">'+location.origin+d.app.path+'</a><br>Package install + start me thoda time lagega, logs me dekho.</div>';
-    loadApps(); openLogs(d.app.slug, d.app.name);
-  }catch(e){ msg.innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
-  $('upWrap').style.display='none'; $('upBar').style.width='0'; $('deployBtn').disabled=false; $('deployBtn').textContent='🚀 Host karo';
+    const s=await api('/api/stats');
+    const ramUsed=s.memory.systemTotal-s.memory.systemFree;
+    let html='';
+    html+=meter('🧠 RAM',ramUsed,s.memory.systemTotal,fmtBytes(ramUsed)+' / '+fmtBytes(s.memory.systemTotal));
+    if(s.disk) html+=meter('💾 Disk',s.disk.used,s.disk.total,fmtBytes(s.disk.free)+' khali');
+    html+=meter('⚙️ CPU load',s.cpu.load[0],s.cpu.cores,s.cpu.load[0]+' / '+s.cpu.cores+' core');
+    html+='<div class="meter"><div class="row"><span>⏱ Server uptime</span><b>'+fmtUptime(s.serverUptimeMs)+'</b></div>'+
+      '<div class="hint">Node '+esc(s.node)+' • App code kul '+fmtBytes(s.apps.codeSize)+' • Upload max '+s.limits.maxUploadMB+' MB</div></div>';
+    $('serverStats').innerHTML=html;
+  }catch(e){ $('serverStats').innerHTML='<div class="hint">Server ki halat nahi mili</div>'; }
 }
 
+// ---------- upload ----------
+const drop=$('dropZone');
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',e=>{
+  const f=e.dataTransfer.files[0];
+  if(f){ const dt=new DataTransfer(); dt.items.add(f); $('appFile').files=dt.files; showFile(); }
+});
+$('appFile').addEventListener('change',showFile);
+function showFile(){
+  const f=$('appFile').files[0];
+  $('dropText').textContent=f?('📦 '+f.name+' ('+fmtBytes(f.size)+')'):'File chuno ya yahan girao';
+  if(f&&!$('appName').value) $('appName').value=f.name.replace(/\.[^.]+$/,'').replace(/[-_]+/g,' ');
+}
+function uploadWithProgress(url,fd,onPct){
+  return new Promise((resolve,reject)=>{
+    const xhr=new XMLHttpRequest();
+    xhr.open('POST',url);
+    xhr.upload.onprogress=e=>{ if(e.lengthComputable) onPct(Math.round(e.loaded/e.total*100),e.loaded,e.total); };
+    xhr.onload=()=>{ let d={}; try{d=JSON.parse(xhr.responseText);}catch(e){} if(xhr.status>=200&&xhr.status<300) resolve(d); else reject(new Error(d.error||('Error '+xhr.status))); };
+    xhr.onerror=()=>reject(new Error('Upload fail, net check karo'));
+    xhr.send(fd);
+  });
+}
+async function deploy(){
+  const f=$('appFile').files[0], msg=$('deployMsg'); msg.innerHTML='';
+  if(!f){ msg.innerHTML='<div class="err">Pehle ZIP ya code file chuno</div>'; return; }
+  const fd=new FormData();
+  fd.append('name',$('appName').value); fd.append('file',f);
+  fd.append('tokenName',$('tokenName').value); fd.append('tokenValue',$('tokenValue').value);
+  fd.append('env',$('envText').value);
+  $('deployBtn').disabled=true; $('deployBtn').textContent='Upload ho raha hai...';
+  $('upWrap').style.display='block';
+  try{
+    const d=await uploadWithProgress('/api/apps',fd,(pct,loaded,total)=>{
+      $('upBar').style.width=pct+'%';
+      $('upText').textContent=pct>=100?'Upload pura, ab package install + start ho raha hai... logs dekho.':'Upload: '+pct+'% ('+fmtBytes(loaded)+' / '+fmtBytes(total)+')';
+    });
+    $('tokenValue').value='';
+    msg.innerHTML='<div class="ok">✅ Host ho raha hai! URL: <a href="'+d.app.path+'" target="_blank" style="color:var(--gold)">'+location.origin+d.app.path+'</a></div>';
+    toast('🚀 App host ho raha hai');
+    loadApps(); loadStats(); openLogs(d.app.slug,d.app.name);
+  }catch(e){ msg.innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
+  $('upWrap').style.display='none'; $('upBar').style.width='0';
+  $('deployBtn').disabled=false; $('deployBtn').textContent='🚀 Host karo';
+}
+
+// ---------- app list ----------
+function setStatus(btn){
+  document.querySelectorAll('#statusChips .chip').forEach(c=>c.classList.remove('on'));
+  btn.classList.add('on'); statusFilter=btn.dataset.status; renderApps();
+}
 async function loadApps(){
   try{
-    const d = await api('/api/apps');
-    $('stTotal').textContent = d.apps.length;
-    $('stRunning').textContent = d.apps.filter(a=>a.status==='running').length;
-    $('stCrashed').textContent = d.apps.filter(a=>a.status!=='running').length;
-    if(!d.apps.length){ $('apps').innerHTML='<div class="hint">Abhi koi app nahi hai. Upar se pehla app host karo 👆</div>'; return; }
-    $('apps').innerHTML = d.apps.map(a=>{
-      const url = location.origin + a.path;
-      return '<div class="app"><h3>'+esc(a.name)+
-        '<span class="badge '+a.status+'">'+a.status.toUpperCase()+'</span>'+
-        '<span class="badge type">'+a.type.toUpperCase()+'</span></h3>'+
-        '<div class="meta">🌐 URL: <a href="'+a.path+'" target="_blank">'+url+'</a><br>'+
-        '🔌 Port: '+a.port+' &nbsp; ⏱ Uptime: '+fmtUptime(a.uptimeMs)+' &nbsp; 🔁 Auto-restart: '+a.restarts+
-        (a.envKeys.length ? '<br>🔑 Env: '+a.envKeys.map(esc).join(', ')+' (value chhupi hai)' : '')+
-        '</div><div class="row">'+
-        '<button class="ghost small" onclick="act(\''+a.slug+'\',\'start\')">▶ Start</button>'+
-        '<button class="ghost small" onclick="act(\''+a.slug+'\',\'stop\')">⏹ Stop</button>'+
-        '<button class="ghost small" onclick="act(\''+a.slug+'\',\'restart\')">🔁 Restart</button>'+
-        '<button class="ghost small" onclick="openLogs(\''+a.slug+'\',\''+esc(a.name).replace(/'/g,"")+'\')">📜 Logs</button>'+
-        '<button class="ghost small" onclick="editEnv(\''+a.slug+'\')">🔑 Env badlo</button>'+
-        '<button class="danger small" onclick="delApp(\''+a.slug+'\',\''+esc(a.name).replace(/'/g,"")+'\')">🗑 Delete</button>'+
-        '</div></div>';
-    }).join('');
+    const d=await api('/api/apps');
+    allApps=d.apps;
+    $('stTotal').textContent=allApps.length;
+    $('stRunning').textContent=allApps.filter(a=>a.status==='running').length;
+    $('stCrashed').textContent=allApps.filter(a=>a.status!=='running').length;
+    $('stSize').textContent=fmtBytes(allApps.reduce((s,a)=>s+(a.codeSize||0),0));
+    renderApps();
   }catch(e){ if(e.message.includes('login')) boot(); }
 }
-async function act(slug, action){
-  try{ await api('/api/apps/'+slug+'/'+action,{method:'POST'}); setTimeout(loadApps,600); }
-  catch(e){ alert(e.message); }
+function renderApps(){
+  const q=($('searchBox').value||'').toLowerCase(), type=$('typeFilter').value;
+  let list=allApps.filter(a=>
+    (!q||(a.name+' '+a.slug+' '+a.type).toLowerCase().includes(q)) &&
+    (!statusFilter||a.status===statusFilter) &&
+    (!type||a.type===type));
+  if(!allApps.length){ $('apps').innerHTML='<div class="empty"><span class="big">🚀</span>Abhi koi app nahi hai.<br>Upar se pehla app host karo 👆</div>'; return; }
+  if(!list.length){ $('apps').innerHTML='<div class="empty"><span class="big">🔍</span>Is search/filter me koi app nahi mila.</div>'; return; }
+  const typeIcon={node:'🟢',python:'🐍',static:'🌐'};
+  $('apps').innerHTML=list.map(a=>{
+    const url=location.origin+a.path;
+    const up=a.status==='running'&&a.startedAt?fmtUptime(Date.now()-a.startedAt):'—';
+    return '<div class="app"><h3><span class="dot '+a.status+'"></span>'+esc(a.name)+
+      '<span class="badge '+a.status+'">'+a.status.toUpperCase()+'</span>'+
+      '<span class="badge type">'+(typeIcon[a.type]||'')+' '+a.type.toUpperCase()+'</span></h3>'+
+      '<div class="urlRow"><code>'+esc(url)+'</code>'+
+      '<button class="ghost small" onclick="copyUrl(\''+a.slug+'\')">📋 Copy</button>'+
+      '<a href="'+a.path+'" target="_blank"><button class="ghost small">↗ Kholo</button></a></div>'+
+      '<div class="meta">⏱ Uptime: <b style="color:var(--text)">'+up+'</b> &nbsp;•&nbsp; 🔌 Port '+a.port+
+      ' &nbsp;•&nbsp; 🔁 Restart '+a.restarts+' &nbsp;•&nbsp; 📦 '+fmtBytes(a.codeSize)+
+      '<br>📅 Bana: '+fmtDate(a.createdAt)+' &nbsp;•&nbsp; ✏️ Badla: '+fmtDate(a.updatedAt)+
+      (a.envKeys.length?'<br>🔑 Env: '+a.envKeys.map(esc).join(', ')+' (value chhupi hai)':'')+
+      '</div><div class="row">'+
+      '<button class="ghost small" onclick="act(\''+a.slug+'\',\'start\')">▶ Start</button>'+
+      '<button class="ghost small" onclick="act(\''+a.slug+'\',\'stop\')">⏹ Stop</button>'+
+      '<button class="ghost small" onclick="act(\''+a.slug+'\',\'restart\')">🔁 Restart</button>'+
+      '<button class="ghost small" onclick="openLogs(\''+a.slug+'\',\''+esc(a.name).replace(/'/g,'')+'\')">📜 Logs</button>'+
+      '<button class="ghost small" onclick="openEnv(\''+a.slug+'\',\''+esc(a.name).replace(/'/g,'')+'\')">🔑 Env</button>'+
+      '<button class="ghost small" onclick="pickReplace(\''+a.slug+'\')">♻️ Naya code</button>'+
+      '<button class="ghost small" onclick="downloadBackup(\''+a.slug+'\')">⬇ Backup ZIP</button>'+
+      '<button class="danger small" onclick="delApp(\''+a.slug+'\',\''+esc(a.name).replace(/'/g,'')+'\')">🗑 Delete</button>'+
+      '</div></div>';
+  }).join('');
 }
-async function delApp(slug, name){
-  if(!confirm('"'+name+'" delete kar dun? Code aur logs sab ud jayenge.')) return;
-  try{ await api('/api/apps/'+slug,{method:'DELETE'}); if(currentLogSlug===slug) closeLogs(); loadApps(); }
-  catch(e){ alert(e.message); }
+async function copyUrl(slug){
+  const url=location.origin+'/apps/'+slug+'/';
+  try{ await navigator.clipboard.writeText(url); toast('📋 URL copy ho gaya'); }
+  catch(e){
+    const ta=document.createElement('textarea'); ta.value=url; document.body.appendChild(ta);
+    ta.select(); document.execCommand('copy'); ta.remove(); toast('📋 URL copy ho gaya');
+  }
 }
-async function editEnv(slug){
-  const text = prompt('Env setting likho (ek line me ek, KEY=value).\nToken ke liye: BOT_TOKEN=tumhara-token\nValue screen par nahi dikhegi baad me.');
-  if(text===null || !text.trim()) return;
+async function act(slug,action){
+  try{ await api('/api/apps/'+slug+'/'+action,{method:'POST'}); toast(action==='start'?'▶ Start ho raha hai':action==='stop'?'⏹ Band kar diya':'🔁 Restart ho raha hai'); setTimeout(()=>{loadApps();loadStats();},700); }
+  catch(e){ toast('⚠️ '+e.message); }
+}
+async function delApp(slug,name){
+  if(!confirm('"'+name+'" delete kar dun? Code aur logs sab ud jayenge.\nPehle Backup ZIP le lena behtar hai.')) return;
+  try{ await api('/api/apps/'+slug,{method:'DELETE'}); if(currentLogSlug===slug) closeLogs(); toast('🗑 Delete ho gaya'); loadApps(); loadStats(); }
+  catch(e){ toast('⚠️ '+e.message); }
+}
+function downloadBackup(slug){
+  toast('⬇ Backup ZIP ban raha hai...');
+  const a=document.createElement('a'); a.href='/api/apps/'+slug+'/backup'; a.download=slug+'-backup.zip';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+// ---------- naya code (redeploy) ----------
+function pickReplace(slug){ replaceSlug=slug; $('replaceFile').value=''; $('replaceFile').click(); }
+$('replaceFile').addEventListener('change',async()=>{
+  const f=$('replaceFile').files[0];
+  if(!f||!replaceSlug) return;
+  if(!confirm('Naya code lagau? Purana code badal jayega, env aur URL wahi rahenge.')) return;
+  const fd=new FormData(); fd.append('file',f);
+  toast('♻️ Naya code upload ho raha hai...');
   try{
-    await api('/api/apps/'+slug+'/env',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({env:text})});
-    alert('Env save ho gaya. Asar ke liye app Restart karo.');
-    loadApps();
-  }catch(e){ alert(e.message); }
+    const d=await uploadWithProgress('/api/apps/'+replaceSlug+'/redeploy',fd,()=>{});
+    toast('✅ Naya code lag gaya, app start ho raha hai');
+    loadApps(); loadStats(); openLogs(d.app.slug,d.app.name);
+  }catch(e){ toast('⚠️ '+e.message); }
+});
+
+// ---------- env editor ----------
+async function openEnv(slug,name){
+  envSlug=slug; $('envTitle').textContent=name; $('envMsg').innerHTML='';
+  $('envNewKey').value=''; $('envNewVal').value=''; $('envBulk').value='';
+  $('envModal').classList.add('open');
+  try{
+    const d=await api('/api/apps/'+slug+'/env');
+    renderEnvKeys(d.envKeys);
+  }catch(e){ $('envKeys').innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
 }
-function openLogs(slug, name){
-  closeLogs();
-  currentLogSlug = slug;
-  $('logCard').style.display='block';
-  $('logTitle').textContent = name;
-  $('logBox').textContent='';
-  logSource = new EventSource('/api/apps/'+slug+'/logs?stream=1');
-  logSource.onmessage = e=>{
-    const line = JSON.parse(e.data);
-    $('logBox').textContent += line+'\n';
-    $('logBox').scrollTop = $('logBox').scrollHeight;
-  };
-  $('logCard').scrollIntoView({behavior:'smooth'});
+function renderEnvKeys(keys){
+  $('envKeys').innerHTML=keys.length?keys.map(k=>
+    '<div class="envKey"><code>'+esc(k)+'</code><span>••••••••</span>'+
+    '<button class="danger small" onclick="deleteEnvKey(\''+esc(k)+'\')">Hatayo</button></div>').join('')
+    :'<div class="hint">Koi setting nahi hai</div>';
 }
-function closeLogs(){ if(logSource){ logSource.close(); logSource=null; } currentLogSlug=null; $('logCard').style.display='none'; }
+async function deleteEnvKey(key){
+  if(!confirm(key+' hatau? App restart ke baad asar hoga.')) return;
+  try{
+    const d=await api('/api/apps/'+envSlug+'/env',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({delete:[key]})});
+    renderEnvKeys(d.envKeys); toast('🗑 '+key+' hat gaya'); loadApps();
+  }catch(e){ toast('⚠️ '+e.message); }
+}
+async function saveEnv(restart){
+  const set={};
+  const k=$('envNewKey').value.trim(), v=$('envNewVal').value;
+  if(k&&v) set[k]=v;
+  const bulk=$('envBulk').value.trim();
+  if(!Object.keys(set).length&&!bulk){ $('envMsg').innerHTML='<div class="err">Pehle nayi setting likho</div>'; return; }
+  try{
+    const d=await api('/api/apps/'+envSlug+'/env',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({set,env:bulk,restart})});
+    $('envNewVal').value=''; $('envBulk').value='';
+    renderEnvKeys(d.envKeys);
+    $('envMsg').innerHTML='<div class="ok">✅ Save ho gaya'+(restart?', app restart ho raha hai':'')+'</div>';
+    toast('🔑 Env save ho gaya'); loadApps();
+  }catch(e){ $('envMsg').innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
+}
+function closeEnv(){ $('envModal').classList.remove('open'); envSlug=null; }
+$('envModal').addEventListener('click',e=>{ if(e.target===$('envModal')) closeEnv(); });
+
+// ---------- logs ----------
+function openLogs(slug,name){
+  closeLogs(true);
+  currentLogSlug=slug; logLines=[];
+  $('logCard').style.display='block'; $('logTitle').textContent=name; $('logSearch').value='';
+  renderLogs();
+  logSource=new EventSource('/api/apps/'+slug+'/logs?stream=1');
+  logSource.onmessage=e=>{ logLines.push(JSON.parse(e.data)); if(logLines.length>1200) logLines.splice(0,logLines.length-1200); renderLogs(); };
+  $('logCard').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function renderLogs(){
+  const q=($('logSearch').value||'').toLowerCase();
+  const lines=q?logLines.filter(l=>l.toLowerCase().includes(q)):logLines;
+  const box=$('logBox');
+  const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
+  box.innerHTML=lines.map(l=>{
+    let h=esc(l);
+    if(q){ const i=h.toLowerCase().indexOf(esc(q).toLowerCase()); if(i>=0) h=h.slice(0,i)+'<mark>'+h.slice(i,i+q.length)+'</mark>'+h.slice(i+q.length); }
+    return h;
+  }).join('\n')||(q?'Is shabd wala koi log nahi mila':'Logs aa rahe hain...');
+  $('logCount').textContent=lines.length+' line dikh rahi hai'+(q?' (kul '+logLines.length+' me se)':'');
+  if(nearBottom||!q) box.scrollTop=box.scrollHeight;
+}
+function downloadLogs(){
+  if(!currentLogSlug) return;
+  const q=$('logSearch').value.trim();
+  const a=document.createElement('a');
+  a.href='/api/apps/'+currentLogSlug+'/logs?download=1'+(q?'&q='+encodeURIComponent(q):'');
+  a.download=currentLogSlug+'-logs.txt';
+  document.body.appendChild(a); a.click(); a.remove();
+  toast('⬇ Logs download ho rahe hain');
+}
+function closeLogs(keepCard){
+  if(logSource){ logSource.close(); logSource=null; }
+  if(!keepCard){ currentLogSlug=null; $('logCard').style.display='none'; }
+}
 boot();
-setInterval(()=>{ if($('dash').style.display!=='none') loadApps(); }, 5000);
+setInterval(()=>{ if($('dash').style.display!=='none'&&!document.hidden){ loadApps(); loadStats(); } },6000);
 </script>
 </body>
 </html>
