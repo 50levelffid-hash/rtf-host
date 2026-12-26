@@ -179,6 +179,122 @@ function unwrapSingleFolder(dir) {
   return dir;
 }
 
+
+// ---------- auto package pehchan (single file, bina package.json/requirements) ----------
+const NODE_BUILTINS = new Set(require('module').builtinModules.map(m => m.replace(/^node:/, '')));
+const PY_STDLIB = new Set(('os sys re json time datetime random math io pathlib collections itertools functools typing asyncio threading subprocess socket urllib http https hashlib base64 string textwrap shutil glob csv sqlite3 logging traceback argparse enum dataclasses contextlib abc calendar locale decimal fractions statistics heapq bisect array struct codecs unicodedata difflib fnmatch tempfile zipfile tarfile gzip bz2 lzma pickle shelve dbm xml html email mimetypes uuid secrets hmac ssl signal platform getpass inspect ast dis importlib pkgutil warnings weakref gc copy pprint reprlib operator queue multiprocessing concurrent xmlrpc ftplib smtplib poplib imaplib telnetlib webbrowser cgi cgitb wsgiref turtle tkinter unittest doctest pdb profile cProfile timeit trace tracemalloc linecache tokenize keyword symtable compileall py_compile zipimport runpy site sysconfig venv ensurepip distutils setuptools pip test __future__ builtins').split(' '));
+const PY_PACKAGE_MAP = {
+  telegram:'python-telegram-bot', telebot:'pyTelegramBotAPI', discord:'discord.py', bs4:'beautifulsoup4',
+  PIL:'Pillow', cv2:'opencv-python-headless', dotenv:'python-dotenv', yaml:'PyYAML', sklearn:'scikit-learn',
+  Crypto:'pycryptodome', jwt:'PyJWT', dateutil:'python-dateutil', flask:'Flask', django:'Django',
+  requests:'requests', aiohttp:'aiohttp', fastapi:'fastapi', uvicorn:'uvicorn', pymongo:'pymongo',
+  motor:'motor', sqlalchemy:'SQLAlchemy', pandas:'pandas', numpy:'numpy', pyrogram:'pyrogram',
+  aiogram:'aiogram', instaloader:'instaloader', selenium:'selenium', playwright:'playwright',
+  openai:'openai', redis:'redis', psycopg2:'psycopg2-binary', mysql:'mysql-connector-python',
+  pydantic:'pydantic', httpx:'httpx', websockets:'websockets', gtts:'gTTS', pytube:'pytube',
+  yt_dlp:'yt-dlp', moviepy:'moviepy', pygame:'pygame', serial:'pyserial', boto3:'boto3',
+  google:'google-api-python-client', firebase_admin:'firebase-admin', twilio:'twilio',
+};
+function walkCodeFiles(dir, exts, out = [], depth = 0) {
+  if (depth > 6 || out.length >= 500) return out;
+  let entries = [];
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { return out; }
+  for (const e of entries) {
+    if (['node_modules','venv','.git','__pycache__'].includes(e.name)) continue;
+    const fp = path.join(dir, e.name);
+    if (e.isDirectory()) walkCodeFiles(fp, exts, out, depth + 1);
+    else if (exts.includes(path.extname(e.name).toLowerCase())) {
+      try { if (fs.statSync(fp).size <= 2 * 1024 * 1024) out.push(fp); } catch (_) {}
+    }
+    if (out.length >= 500) break;
+  }
+  return out;
+}
+function scanNodeDeps(dir) {
+  const deps = new Set();
+  for (const fp of walkCodeFiles(dir, ['.js','.mjs','.cjs'])) {
+    let code = '';
+    try { code = fs.readFileSync(fp, 'utf8'); } catch (e) { continue; }
+    code = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
+    const re = /(?:require\s*\(|import\s*\(|from\s+|import\s+)['"]([^'"]+)['"]/g;
+    let m;
+    while ((m = re.exec(code))) {
+      const spec = m[1].trim();
+      if (!spec || spec.startsWith('.') || spec.startsWith('/') || spec.startsWith('node:')) continue;
+      const parts = spec.split('/');
+      const name = spec.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
+      if (NODE_BUILTINS.has(name)) continue;
+      if (/^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/i.test(name)) deps.add(name);
+    }
+  }
+  return [...deps].sort();
+}
+function scanPythonDeps(dir) {
+  const deps = new Set();
+  const local = new Set(walkCodeFiles(dir, ['.py']).map(f => path.basename(f, '.py')));
+  for (const fp of walkCodeFiles(dir, ['.py'])) {
+    let code = '';
+    try { code = fs.readFileSync(fp, 'utf8'); } catch (e) { continue; }
+    for (const line of code.split('\n')) {
+      const t = line.trim();
+      if (t.startsWith('#')) continue;
+      let m = t.match(/^from\s+([A-Za-z_][A-Za-z0-9_]*)(?:\.[A-Za-z0-9_.]*)?\s+import\s/);
+      let mods = [];
+      if (m) mods = [m[1]];
+      else if ((m = t.match(/^import\s+(.+)$/))) mods = m[1].split(',').map(x => x.trim().split(/\s+as\s+/)[0].split('.')[0]);
+      for (const mod of mods) {
+        if (!mod || PY_STDLIB.has(mod) || local.has(mod)) continue;
+        deps.add(PY_PACKAGE_MAP[mod] || mod);
+      }
+    }
+  }
+  return [...deps].sort();
+}
+// package.json / requirements.txt na ho ya adhoora ho to khud bana/bhar do.
+// Return: install chalana padega ya nahi.
+function ensureAutoDeps(slug) {
+  const meta = apps[slug];
+  if (!meta || meta.type === 'static') return false;
+  const dir = meta.workDir;
+  if (meta.type === 'node') {
+    const deps = scanNodeDeps(dir);
+    if (!deps.length) return false;
+    const pkgPath = path.join(dir, 'package.json');
+    let pkg = {};
+    try { pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')); } catch (e) { pkg = {}; }
+    pkg.dependencies = pkg.dependencies || {};
+    const missing = deps.filter(d => !pkg.dependencies[d] && !(pkg.devDependencies && pkg.devDependencies[d]));
+    let changed = false;
+    if (missing.length) {
+      for (const d of missing) pkg.dependencies[d] = '*';
+      if (!pkg.name) pkg.name = slug;
+      pkg.private = true;
+      fs.writeFileSync(pkgPath, JSON.stringify(pkg, null, 2));
+      changed = true;
+      pushLog(slug, 'Khud pehchane package: ' + missing.join(', ') + ' — package.json me jod diye');
+    }
+    const notInstalled = deps.some(d => !fs.existsSync(path.join(dir, 'node_modules', d, 'package.json')));
+    return changed || notInstalled;
+  }
+  if (meta.type === 'python') {
+    const deps = scanPythonDeps(dir);
+    if (!deps.length) return false;
+    const reqPath = path.join(dir, 'requirements.txt');
+    let existing = '';
+    try { existing = fs.readFileSync(reqPath, 'utf8'); } catch (e) {}
+    const norm = n => n.toLowerCase().replace(/[-_.]+/g, '-');
+    const have = new Set(existing.split('\n').map(l => norm(l.trim().split(/[<>=!~;\[ ]/)[0])).filter(Boolean));
+    const missing = deps.filter(d => !have.has(norm(d)));
+    if (missing.length) {
+      fs.writeFileSync(reqPath, (existing && !existing.endsWith('\n') ? existing + '\n' : existing) + missing.join('\n') + '\n');
+      pushLog(slug, 'Khud pehchane package: ' + missing.join(', ') + ' — requirements.txt me jod diye');
+      return true;
+    }
+    return !meta.installed;
+  }
+  return false;
+}
+
 // ---------- detect: static / node / python ----------
 function detect(dir) {
   const has = f => fs.existsSync(path.join(dir, f));
@@ -201,17 +317,17 @@ function detect(dir) {
     || (pyFiles.length === 1 ? pyFiles[0] : null);
   if (has('requirements.txt') || pyFiles.length) {
     if (!pyEntry) throw new Error('requirements.txt hai par main.py / bot.py nahi mila');
-    return { type: 'python', entry: { cmd: 'python', args: [pyEntry] }, install: has('requirements.txt') };
+    return { type: 'python', entry: { cmd: 'python', args: [pyEntry] }, install: has('requirements.txt') || scanPythonDeps(dir).length > 0 };
   }
   const jsEntry = ['index.js', 'server.js', 'bot.js'].find(f => has(f));
-  if (jsEntry) return { type: 'node', entry: { cmd: 'node', args: [jsEntry] }, install: false };
+  if (jsEntry) return { type: 'node', entry: { cmd: 'node', args: [jsEntry] }, install: scanNodeDeps(dir).length > 0 };
   if (has('index.html')) return { type: 'static', entry: null, install: false };
   const html = rootFiles.find(f => f.toLowerCase().endsWith('.html'));
   if (html) return { type: 'static', entry: null, install: false, indexFile: html };
   // ZIP me ek hi .js ho, naam kuch bhi ho (jaise "index (1).js") to wahi Node app hai.
   // Ye check index.html ke baad hai taaki site ke saath wali script.js galti se Node na bane.
   const jsFiles = rootFiles.filter(f => f.toLowerCase().endsWith('.js'));
-  if (jsFiles.length === 1) return { type: 'node', entry: { cmd: 'node', args: [jsFiles[0]] }, install: false };
+  if (jsFiles.length === 1) return { type: 'node', entry: { cmd: 'node', args: [jsFiles[0]] }, install: scanNodeDeps(dir).length > 0 };
   throw new Error('Samajh nahi aaya: .html site, .js Node, ya .py Python file chahiye (naam kuch bhi ho chalega), ya poora ZIP bhejo');
 }
 
@@ -332,7 +448,9 @@ async function deployApp(slug) {
   const meta = apps[slug];
   meta.status = 'installing'; saveMeta();
   pushLog(slug, 'Type pehchana: ' + meta.type.toUpperCase());
-  if (meta.install && !meta.installed) {
+  let autoInstall = false;
+  try { autoInstall = ensureAutoDeps(slug); } catch (e) { pushLog(slug, 'Package pehchan me gadbad: ' + e.message); }
+  if ((meta.install && !meta.installed) || autoInstall) {
     const ok = await runInstall(slug);
     if (!ok) { meta.status = 'error'; saveMeta(); return; }
     meta.installed = true; saveMeta();
@@ -416,7 +534,7 @@ const server = http.createServer(async (req, res) => {
   const pathname = decodeURIComponent(url.pathname);
   try {
     // health (public)
-    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 2, apps: Object.keys(apps).length });
+    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 3, apps: Object.keys(apps).length });
 
     // hosted app proxy / static (public URL)
     const appMatch = pathname.match(/^\/apps\/([a-z0-9-]+)(\/.*)?$/);
@@ -605,7 +723,7 @@ server.listen(PORT, () => {
   console.log('RTF Host chal raha hai: http://localhost:' + PORT);
   // pehle se bane app wapas chalao
   for (const meta of Object.values(apps)) {
-    if (meta.status === 'running' || meta.status === 'restarting' || meta.status === 'installing') {
+    if (['running','restarting','installing','crashed'].includes(meta.status)) {
       pushLog(meta.slug, 'Server restart ke baad app wapas chalu ho raha hai');
       deployApp(meta.slug).catch(e => pushLog(meta.slug, e.message));
     }
