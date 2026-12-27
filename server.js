@@ -71,6 +71,74 @@ try { apps = JSON.parse(fs.readFileSync(META_FILE, 'utf8')); } catch (e) { apps 
 const running = new Map(); // slug -> {child, startedAt, restarts, stopping, restartTimer}
 const logBuffers = new Map(); // slug -> [lines]
 const logListeners = new Map(); // slug -> Set<res>
+const metricsHistory = []; // overview graph ke liye {at, ramUsed, ramTotal, cpuLoad, running, total}
+const procStatsCache = new Map(); // pid -> {at, memoryBytes, cpuTimeMs}
+
+function addHistory(meta, action, detail) {
+  if (!meta) return;
+  if (!Array.isArray(meta.history)) meta.history = [];
+  meta.history.push({ at: Date.now(), action, detail: String(detail || '').slice(0, 300) });
+  if (meta.history.length > 60) meta.history.splice(0, meta.history.length - 60);
+  meta.updatedAt = Date.now();
+}
+function sampleMetrics() {
+  const list = Object.values(apps);
+  metricsHistory.push({
+    at: Date.now(),
+    ramUsed: os.totalmem() - os.freemem(), ramTotal: os.totalmem(),
+    cpuLoad: Math.round(os.loadavg()[0] * 100) / 100, cpuCores: os.cpus().length,
+    running: list.filter(a => a.status === 'running').length, total: list.length,
+  });
+  if (metricsHistory.length > 180) metricsHistory.splice(0, metricsHistory.length - 180);
+}
+// per-app RAM: app ke pure process tree (npm ke neeche wala asli node bhi) ka RSS jodo
+function processTreeStats(pid) {
+  if (!pid || process.platform !== 'linux') return { memoryBytes: null, cpuTimeMs: null };
+  const cached = procStatsCache.get(pid);
+  if (cached && Date.now() - cached.at < 1500) return cached;
+  let memoryBytes = 0, cpuTicks = 0, found = false;
+  try {
+    const procs = new Map();
+    for (const name of fs.readdirSync('/proc')) {
+      if (!/^\d+$/.test(name)) continue;
+      try {
+        const stat = fs.readFileSync('/proc/' + name + '/stat', 'utf8');
+        const close = stat.lastIndexOf(')');
+        const rest = stat.slice(close + 2).split(' ');
+        const ppid = parseInt(rest[1], 10);
+        const ticks = (parseInt(rest[11], 10) || 0) + (parseInt(rest[12], 10) || 0);
+        let rss = 0;
+        try {
+          // PSS zyada sahi hai (shared page do baar nahi ginta), na mile to RSS
+          const roll = fs.readFileSync('/proc/' + name + '/smaps_rollup', 'utf8');
+          const pm = roll.match(/^Pss:\s*(\d+)\s*kB/m);
+          if (pm) rss = parseInt(pm[1], 10) * 1024;
+        } catch (e) {}
+        if (!rss) {
+          try {
+            const st = fs.readFileSync('/proc/' + name + '/status', 'utf8');
+            const mm = st.match(/VmRSS:\s*(\d+)\s*kB/);
+            if (mm) rss = parseInt(mm[1], 10) * 1024;
+          } catch (e) {}
+        }
+        procs.set(parseInt(name, 10), { ppid, ticks, rss });
+      } catch (e) {}
+    }
+    const queue = [pid], seen = new Set();
+    while (queue.length) {
+      const cur = queue.pop();
+      if (seen.has(cur)) continue;
+      seen.add(cur);
+      const info = procs.get(cur);
+      if (!info) continue;
+      found = true; memoryBytes += info.rss; cpuTicks += info.ticks;
+      for (const [childPid, child] of procs) if (child.ppid === cur) queue.push(childPid);
+    }
+  } catch (e) {}
+  const out = { at: Date.now(), memoryBytes: found ? memoryBytes : null, cpuTimeMs: found ? Math.round(cpuTicks * 10) : null };
+  procStatsCache.set(pid, out);
+  return out;
+}
 
 function saveMeta() {
   const tmp = META_FILE + '.tmp';
@@ -415,11 +483,11 @@ function startApp(slug, isRestart) {
     // crash auto-restart, badhte wait ke saath
     if (cur.restarts < MAX_RESTARTS) {
       const wait = Math.min(30000, 2000 * Math.pow(2, cur.restarts));
-      meta.status = 'restarting'; saveMeta();
+      meta.status = 'restarting'; addHistory(meta, 'crash', 'Crash hua, auto-restart try ' + (cur.restarts + 1) + '/' + MAX_RESTARTS); saveMeta();
       pushLog(slug, 'Crash! ' + Math.round(wait / 1000) + ' second me auto-restart (' + (cur.restarts + 1) + '/' + MAX_RESTARTS + ')');
       cur.restartTimer = setTimeout(() => { if (apps[slug] && !cur.stopping) startApp(slug, true); }, wait);
     } else {
-      meta.status = 'crashed'; saveMeta();
+      meta.status = 'crashed'; addHistory(meta, 'crashed', 'Baar-baar crash, auto-restart band'); saveMeta();
       pushLog(slug, 'Baar-baar crash ho raha hai, auto-restart band. Log dekho, fix karke Restart dabao.');
     }
   });
@@ -528,6 +596,10 @@ function publicMeta(meta) {
     uptimeMs: meta.status === 'running' && meta.startedAt ? Date.now() - meta.startedAt : 0,
     restarts: meta.restarts || 0, pid: meta.pid || null,
     envKeys: Object.keys(meta.env || {}).sort(),
+    source: meta.source || 'upload', sourceDetail: meta.sourceDetail || '',
+    memoryBytes: meta.type === 'static' ? null : processTreeStats(meta.pid).memoryBytes,
+    cpuTimeMs: meta.type === 'static' ? null : processTreeStats(meta.pid).cpuTimeMs,
+    history: Array.isArray(meta.history) ? meta.history.slice(-40) : [],
     codeSize: typeof meta.codeSize === 'number' ? meta.codeSize : dirSize(meta.workDir || codeDir(meta.slug)),
   };
 }
@@ -541,13 +613,14 @@ function serverStats() {
   const list = Object.values(apps);
   const by = key => list.reduce((acc, a) => { acc[a[key]] = (acc[a[key]] || 0) + 1; return acc; }, {});
   return {
-    version: 4,
+    version: 5,
     serverUptimeMs: Math.round(process.uptime() * 1000),
     node: process.version, platform: process.platform, pid: process.pid,
     memory: { rss: mem.rss, heapUsed: mem.heapUsed, heapTotal: mem.heapTotal, systemTotal: os.totalmem(), systemFree: os.freemem() },
     cpu: { cores: os.cpus().length, load: os.loadavg().map(n => Math.round(n * 100) / 100) },
     disk,
     apps: { total: list.length, byStatus: by('status'), byType: by('type'), codeSize: list.reduce((s, a) => s + publicMeta(a).codeSize, 0) },
+    history: metricsHistory.slice(-120),
     limits: { maxUploadMB: Math.round(MAX_UPLOAD / 1048576), maxExtractedMB: Math.round(MAX_EXTRACTED / 1048576) },
   };
 }
@@ -634,6 +707,162 @@ function placeUploadedFile(file, dir) {
   } else throw new Error('Sirf .zip, .html, .js, .py file chalegi');
 }
 
+// ---------- one-click templates ----------
+const TEMPLATES = {
+  'node-bot': {
+    name: 'Node Bot', icon: '🟢', type: 'node',
+    desc: 'Node.js bot/site taiyaar — PORT par jawab deta hai, BOT_TOKEN env se milega.',
+    files: {
+      'package.json': JSON.stringify({ name: 'rtf-node-bot', private: true, scripts: { start: 'node index.js' } }, null, 2),
+      'index.js': [
+        "const http = require('http');",
+        "console.log('Node bot start ho gaya, BOT_TOKEN hai:', !!process.env.BOT_TOKEN);",
+        "http.createServer((req, res) => {",
+        "  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });",
+        "  res.end('<h1>🚀 RTF Node Bot chal raha hai</h1><p>Apna code Naya code (redeploy) se lagao.</p>');",
+        "}).listen(process.env.PORT || 3000, '127.0.0.1', () => console.log('Port par sun raha hai:', process.env.PORT));",
+        '',
+      ].join('\n'),
+      'README.md': '# RTF Node Bot\n\nBOT_TOKEN env me dalo. Apna asli bot code dashboard se "Naya code" karke lagao.\n',
+    },
+  },
+  'python-bot': {
+    name: 'Python Bot', icon: '🐍', type: 'python',
+    desc: 'Python bot taiyaar — BOT_TOKEN env se milega, chhota web jawab bhi deta hai.',
+    files: {
+      'main.py': [
+        'import os, threading',
+        'from http.server import BaseHTTPRequestHandler, HTTPServer',
+        '',
+        "print('Python bot start ho gaya, BOT_TOKEN hai:', bool(os.environ.get('BOT_TOKEN')), flush=True)",
+        '',
+        'class H(BaseHTTPRequestHandler):',
+        '    def do_GET(self):',
+        "        body = '<h1>🚀 RTF Python Bot chal raha hai</h1>'.encode()",
+        "        self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8')",
+        '        self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)',
+        '    def log_message(self, *a): pass',
+        '',
+        "port = int(os.environ.get('PORT', '3000'))",
+        "print('Port par sun raha hai:', port, flush=True)",
+        "HTTPServer(('127.0.0.1', port), H).serve_forever()",
+        '',
+      ].join('\n'),
+      'README.md': '# RTF Python Bot\n\nBOT_TOKEN env me dalo. Apna asli bot code dashboard se "Naya code" karke lagao.\n',
+    },
+  },
+  'static-site': {
+    name: 'Static Site', icon: '🌐', type: 'static',
+    desc: 'Sundar taiyaar website — naam badlo, apna page Naya code se lagao.',
+    files: {
+      'index.html': [
+        '<!doctype html><html lang="hi"><head><meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width,initial-scale=1"><title>RTF Site</title>',
+        '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:system-ui,sans-serif;',
+        'background:radial-gradient(800px 400px at 80% -10%,#164e63,transparent),#070c16;color:#eaf0fa;text-align:center;padding:24px}',
+        'h1{font-size:clamp(34px,8vw,64px);margin:0}h1 span{color:#f5b301}p{color:#94a8c2;font-size:18px;line-height:1.6}',
+        '.card{border:1px solid #22334f;border-radius:22px;padding:42px 30px;background:rgba(16,26,44,.82);box-shadow:0 24px 60px rgba(0,0,0,.45)}</style></head>',
+        '<body><div class="card"><div style="font-size:54px">🚀</div><h1>RTF <span>SITE</span></h1>',
+        '<p>Tumhari site live hai!<br>Dashboard se Naya code lagakar apna page banao.</p></div></body></html>',
+        '',
+      ].join('\n'),
+    },
+  },
+};
+function writeTemplateFiles(template, dir) {
+  for (const [rel, content] of Object.entries(template.files)) {
+    const fp = path.join(dir, rel);
+    fs.mkdirSync(path.dirname(fp), { recursive: true });
+    fs.writeFileSync(fp, content);
+  }
+}
+
+// ---------- GitHub URL se import (sirf public github.com repo) ----------
+function parseGithubUrl(input) {
+  let text = String(input || '').trim();
+  const ssh = text.match(/^git@github\.com:([^/]+)\/(.+?)(?:\.git)?$/i);
+  if (ssh) text = 'https://github.com/' + ssh[1] + '/' + ssh[2];
+  let u;
+  try { u = new URL(text); } catch (e) { throw new Error('GitHub URL sahi nahi hai'); }
+  if (u.protocol !== 'https:' || !['github.com', 'www.github.com'].includes(u.hostname.toLowerCase())) {
+    throw new Error('Sirf github.com ka public repo URL chalega');
+  }
+  const parts = u.pathname.split('/').filter(Boolean).map(decodeURIComponent);
+  if (parts.length < 2) throw new Error('GitHub URL me owner/repo hona chahiye, jaise https://github.com/owner/repo');
+  const owner = parts[0];
+  const repo = parts[1].replace(/\.git$/i, '');
+  let branch = '';
+  if (parts[2] === 'tree' && parts.length > 3) branch = parts.slice(3).join('/');
+  const safe = /^[A-Za-z0-9_.-]+$/;
+  if (!safe.test(owner) || !safe.test(repo) || owner.includes('..') || repo.includes('..')) throw new Error('GitHub owner/repo naam galat hai');
+  if (branch && (!/^[A-Za-z0-9_.\/-]+$/.test(branch) || branch.includes('..'))) throw new Error('Branch naam galat hai');
+  return { owner, repo, branch };
+}
+async function downloadGithubZip(owner, repo, branch) {
+  // Test ke liye operator env se base badal sakta hai; default sirf GitHub codeload.
+  const base = (process.env.RTF_GITHUB_CODELOAD_BASE || 'https://codeload.github.com').replace(/\/$/, '');
+  const branches = branch ? [branch] : ['main', 'master'];
+  let lastErr = null;
+  for (const b of branches) {
+    const url = base + '/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repo) +
+      '/zip/refs/heads/' + b.split('/').map(encodeURIComponent).join('/');
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 60000);
+    try {
+      const r = await fetch(url, { signal: ctrl.signal, redirect: 'follow', headers: { 'User-Agent': 'RTF-Host' } });
+      if (!process.env.RTF_GITHUB_CODELOAD_BASE && r.url && new URL(r.url).hostname !== 'codeload.github.com') {
+        throw new Error('GitHub download ka rasta badal gaya, rok diya');
+      }
+      if (r.status === 404) { lastErr = new Error('Repo ya branch nahi mila (public repo hai na?)'); continue; }
+      if (!r.ok) throw new Error('GitHub se download fail (HTTP ' + r.status + ')');
+      const len = parseInt(r.headers.get('content-length') || '0', 10);
+      if (len > MAX_UPLOAD) throw new Error('Repo bahut bada hai (max ' + Math.round(MAX_UPLOAD / 1048576) + ' MB)');
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > MAX_UPLOAD) throw new Error('Repo bahut bada hai (max ' + Math.round(MAX_UPLOAD / 1048576) + ' MB)');
+      if (!buf.length) throw new Error('GitHub se khali file aayi');
+      return { buffer: buf, branch: b };
+    } catch (e) {
+      lastErr = e.name === 'AbortError' ? new Error('GitHub download me bahut time laga') : e;
+      if (branch) break;
+    } finally { clearTimeout(timer); }
+  }
+  throw lastErr || new Error('GitHub se download nahi hua');
+}
+
+// ---------- app banana (upload / template / github — ek hi rasta) ----------
+function createAppRecord({ name, env, source, sourceDetail, place }) {
+  const slug = slugify(name);
+  const dir = codeDir(slug);
+  try {
+    place(dir);
+    const workDir = unwrapSingleFolder(dir);
+    const detected = detect(workDir);
+    apps[slug] = {
+      slug, name, type: detected.type, entry: detected.entry, install: detected.install,
+      indexFile: detected.indexFile || null, workDir, port: nextPort(),
+      status: 'installing', createdAt: Date.now(), updatedAt: Date.now(), startedAt: null,
+      restarts: 0, pid: null, env: env || {}, source: source || 'upload',
+      sourceDetail: sourceDetail || '', codeSize: dirSize(workDir), history: [],
+    };
+    addHistory(apps[slug], 'created', (sourceDetail || source || 'upload') + ' se bana, type ' + detected.type.toUpperCase());
+    saveMeta();
+    deployApp(slug).catch(e => pushLog(slug, 'Deploy error: ' + e.message));
+    return apps[slug];
+  } catch (e) {
+    delete apps[slug];
+    fs.rmSync(appDir(slug), { recursive: true, force: true });
+    throw e;
+  }
+}
+function envFromFields(fields) {
+  const env = parseEnvText((fields && fields.env) || '');
+  if (fields && fields.tokenName && fields.tokenValue) {
+    const key = String(fields.tokenName).trim();
+    if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) env[key] = String(fields.tokenValue);
+  }
+  return env;
+}
+
 // ---------- server ----------
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -643,7 +872,7 @@ const server = http.createServer(async (req, res) => {
   if (!pathname.startsWith('/apps/')) res.setHeader('X-Frame-Options', 'DENY');
   try {
     // health (public)
-    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 4, apps: Object.keys(apps).length });
+    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 5, apps: Object.keys(apps).length });
     if (pathname === '/favicon.svg' || pathname === '/logo.svg' || pathname === '/favicon.ico') {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
       return res.end(LOGO_SVG);
@@ -735,32 +964,60 @@ const server = http.createServer(async (req, res) => {
         const file = files.file;
         if (!file || !file.data.length) return sendJson(res, 400, { error: 'ZIP ya code file chuno' });
         const name = (fields.name || file.filename.replace(/\.[^.]+$/, '')).slice(0, 60);
-        const slug = slugify(name);
-        const dir = codeDir(slug);
-        try { placeUploadedFile(file, dir); } catch (e) {
-          fs.rmSync(appDir(slug), { recursive: true, force: true });
-          return sendJson(res, 400, { error: e.message });
-        }
-        const workDir = unwrapSingleFolder(dir);
-        let detected;
-        try { detected = detect(workDir); }
-        catch (e) { fs.rmSync(appDir(slug), { recursive: true, force: true }); return sendJson(res, 400, { error: e.message }); }
+        let meta;
+        try {
+          meta = createAppRecord({
+            name, env: envFromFields(fields), source: 'upload',
+            sourceDetail: 'Upload: ' + file.filename,
+            place: dir => placeUploadedFile(file, dir),
+          });
+        } catch (e) { return sendJson(res, 400, { error: e.message }); }
+        pushLog(meta.slug, 'Upload mil gaya: ' + file.filename + ' (' + Math.round(file.data.length / 1024) + ' KB)');
+        return sendJson(res, 201, { app: publicMeta(meta) });
+      }
 
-        const env = parseEnvText(fields.env || '');
-        if (fields.tokenName && fields.tokenValue) {
-          const key = fields.tokenName.trim();
-          if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) env[key] = fields.tokenValue;
-        }
-        apps[slug] = {
-          slug, name, type: detected.type, entry: detected.entry, install: detected.install,
-          indexFile: detected.indexFile || null, workDir, port: nextPort(),
-          status: 'installing', createdAt: Date.now(), updatedAt: Date.now(), startedAt: null, restarts: 0, pid: null, env,
-          codeSize: dirSize(workDir),
-        };
-        saveMeta();
-        pushLog(slug, 'Upload mil gaya: ' + file.filename + ' (' + Math.round(file.data.length / 1024) + ' KB)');
-        deployApp(slug).catch(e => pushLog(slug, 'Deploy error: ' + e.message));
-        return sendJson(res, 201, { app: publicMeta(apps[slug]) });
+      // one-click templates
+      if (pathname === '/api/templates' && req.method === 'GET') {
+        return sendJson(res, 200, { templates: Object.entries(TEMPLATES).map(([id, t]) => ({ id, name: t.name, icon: t.icon, type: t.type, desc: t.desc })) });
+      }
+      const tplMatch = pathname.match(/^\/api\/templates\/([a-z-]+)$/);
+      if (tplMatch && req.method === 'POST') {
+        const template = TEMPLATES[tplMatch[1]];
+        if (!template) return sendJson(res, 404, { error: 'Template nahi mila' });
+        const body = JSON.parse((await readBody(req, 50000)).toString() || '{}');
+        const name = String(body.name || template.name).slice(0, 60);
+        let meta;
+        try {
+          meta = createAppRecord({
+            name, env: envFromFields(body), source: 'template',
+            sourceDetail: 'Template: ' + template.name,
+            place: dir => { fs.mkdirSync(dir, { recursive: true }); writeTemplateFiles(template, dir); },
+          });
+        } catch (e) { return sendJson(res, 400, { error: e.message }); }
+        pushLog(meta.slug, template.icon + ' ' + template.name + ' template se app bana');
+        return sendJson(res, 201, { app: publicMeta(meta) });
+      }
+
+      // GitHub URL se import
+      if (pathname === '/api/import/github' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req, 50000)).toString() || '{}');
+        let parsed;
+        try { parsed = parseGithubUrl(body.url); }
+        catch (e) { return sendJson(res, 400, { error: e.message }); }
+        let dl;
+        try { dl = await downloadGithubZip(parsed.owner, parsed.repo, parsed.branch); }
+        catch (e) { return sendJson(res, 400, { error: e.message }); }
+        const name = String(body.name || parsed.repo).slice(0, 60);
+        let meta;
+        try {
+          meta = createAppRecord({
+            name, env: envFromFields(body), source: 'github',
+            sourceDetail: 'GitHub: ' + parsed.owner + '/' + parsed.repo + ' (' + dl.branch + ')',
+            place: dir => { fs.mkdirSync(dir, { recursive: true }); extractZip(dl.buffer, dir); },
+          });
+        } catch (e) { return sendJson(res, 400, { error: e.message }); }
+        pushLog(meta.slug, 'GitHub se import hua: ' + parsed.owner + '/' + parsed.repo + ' branch ' + dl.branch + ' (' + Math.round(dl.buffer.length / 1024) + ' KB)');
+        return sendJson(res, 201, { app: publicMeta(meta) });
       }
 
       const m = pathname.match(/^\/api\/apps\/([a-z0-9-]+)(?:\/(start|stop|restart|logs|env|redeploy|backup))?$/);
@@ -769,6 +1026,9 @@ const server = http.createServer(async (req, res) => {
         const meta = apps[slug];
         if (!meta) return sendJson(res, 404, { error: 'App nahi mila' });
 
+        if (!action && req.method === 'GET') {
+          return sendJson(res, 200, { app: publicMeta(meta) });
+        }
         if (!action && req.method === 'DELETE') {
           stopApp(slug);
           delete apps[slug]; saveMeta();
@@ -780,11 +1040,13 @@ const server = http.createServer(async (req, res) => {
           const rec = running.get(slug);
           if (rec) { rec.restarts = 0; rec.stopping = false; }
           meta.restarts = 0;
+          addHistory(meta, 'start', 'Start dabaya gaya'); saveMeta();
           deployApp(slug).catch(e => pushLog(slug, e.message));
           return sendJson(res, 200, { ok: true });
         }
-        if (action === 'stop' && req.method === 'POST') { stopApp(slug); return sendJson(res, 200, { ok: true }); }
+        if (action === 'stop' && req.method === 'POST') { addHistory(meta, 'stop', 'Stop dabaya gaya'); stopApp(slug); saveMeta(); return sendJson(res, 200, { ok: true }); }
         if (action === 'restart' && req.method === 'POST') {
+          addHistory(meta, 'restart', 'Restart dabaya gaya'); saveMeta();
           stopApp(slug);
           setTimeout(() => { const r = running.get(slug); if (r) { r.restarts = 0; r.stopping = false; } meta.restarts = 0; deployApp(slug).catch(e => pushLog(slug, e.message)); }, 800);
           return sendJson(res, 200, { ok: true });
@@ -813,6 +1075,8 @@ const server = http.createServer(async (req, res) => {
           if (Object.keys(meta.env).length > 100) return sendJson(res, 400, { error: 'Env setting bahut zyada hai (max 100)' });
           meta.updatedAt = Date.now();
           saveMeta();
+          addHistory(meta, 'env', 'Env badla: ' + (Object.keys(env).join(', ') || '—') + (removed.length ? ' | hataya: ' + removed.join(', ') : ''));
+          saveMeta();
           pushLog(slug, 'Env setting badli: ' + (Object.keys(env).join(', ') || '—') + (removed.length ? ' | hataya: ' + removed.join(', ') : '') + ' (value chhupi hai)');
           if (body.restart) {
             stopApp(slug);
@@ -822,6 +1086,7 @@ const server = http.createServer(async (req, res) => {
         }
         if (action === 'backup' && req.method === 'GET') {
           const zip = makeBackupZip(meta);
+          addHistory(meta, 'backup', 'Backup ZIP download hua'); saveMeta();
           pushLog(slug, 'Backup ZIP download hua (' + Math.round(zip.length / 1024) + ' KB, secret/env shamil nahi)');
           res.writeHead(200, {
             'Content-Type': 'application/zip',
@@ -865,6 +1130,8 @@ const server = http.createServer(async (req, res) => {
           meta.indexFile = detected.indexFile || null;
           meta.installed = false; meta.restarts = 0; meta.updatedAt = Date.now();
           meta.codeSize = dirSize(meta.workDir);
+          saveMeta();
+          addHistory(meta, 'redeploy', 'Naya code: ' + file.filename + ' (' + Math.round(file.data.length / 1024) + ' KB)');
           saveMeta();
           pushLog(slug, '🔁 Naya code lag gaya: ' + file.filename + ' (' + Math.round(file.data.length / 1024) + ' KB), type ' + meta.type.toUpperCase() + '. Env aur URL wahi hain.');
           setTimeout(() => fs.rmSync(oldDir, { recursive: true, force: true }), 3000).unref();
@@ -911,6 +1178,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+sampleMetrics();
+setInterval(sampleMetrics, 5000).unref();
 server.listen(PORT, () => {
   console.log('RTF Host chal raha hai: http://localhost:' + PORT);
   // pehle se bane app wapas chalao
