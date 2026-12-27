@@ -267,6 +267,119 @@ function pushLog(slug, line) {
   try { fs.appendFileSync(path.join(appDir(slug), 'app.log'), clean + '\n'); } catch (e) {}
 }
 
+// ---------- v8: logs error diagnosis (Hindi me galti + theek kaise kare) ----------
+const diagCache = new Map(); // slug -> {sig, value}
+function redactLogLine(line) {
+  return String(line || '')
+    .replace(/\b\d{6,}:[A-Za-z0-9_-]{20,}\b/g, '[token chhupaya]')
+    .replace(/(bearer|token|password|secret|api[_-]?key)\s*[:=]?\s*[A-Za-z0-9._-]{8,}/gi, '$1=[chhupaya]')
+    .replace(/\b[A-Fa-f0-9]{32,}\b/g, '[chhupaya]')
+    .replace(/^\[[0-9:]+\]\s*/, '')
+    .slice(0, 220);
+}
+const DIAG_PATTERNS = [
+  { id: 'telegram-conflict', re: /409.*conflict|terminated by other getupdates/i,
+    title: '🤖 Ek hi bot do jagah chal raha hai',
+    fix: 'Ye bot kahin aur bhi chal raha hai (dusra server/Render/Railway). Wahan band karo, phir yahan Restart dabao. Ek bot ek hi jagah chalana chahiye.' },
+  { id: 'module-missing', re: /cannot find module ['"]([^'"]+)['"]|no module named ['"]([^'"]+)['"]|importerror: cannot import/i,
+    title: '📦 Package/module nahi mila',
+    fix: 'Jo package naam upar dikh raha hai wo install nahi hua. Node hai to package.json me naam jodo, Python hai to requirements.txt me jodo, phir naya code lagao ya Restart dabao — host package khud install karne ki koshish karega. Naam ki spelling bhi check karo.' },
+  { id: 'token-galat', re: /\bunauthorized\b|invalid token|token.*(invalid|galat|expired)|401.*(unauthorized|forbidden)/i,
+    title: '🔑 Token galat lag raha hai',
+    fix: 'Env me dala token check karo — BotFather se naya token lekar Env me sahi key (jaise BOT_TOKEN) me dalo, phir Save + Restart karo. Token ke aage-peeche khali jagah (space) na ho.' },
+  { id: 'env-missing', re: /environment variable ['"]?([A-Za-z_][A-Za-z0-9_]*)['"]?.*(not set|missing|nahi)|process\.env\.([A-Za-z_][A-Za-z0-9_]*).*(undefined|not defined)|keyerror:\s*['"]([A-Z][A-Z0-9_]*)['"]/i,
+    title: '⚙️ Ek setting (env) dalni reh gayi hai',
+    fix: 'Upar jo naam dikh raha hai wo Env me dalo (🔑 Env button), sahi value ke saath, phir Save + Restart karo.' },
+  { id: 'port-in-use', re: /eaddrinuse|address already in use|port (\d+).*already/i,
+    title: '🔌 Port pehle se bhara hua hai',
+    fix: 'Code me apna port mat likho — host jo PORT env deta hai usi par suno (Node: process.env.PORT, Python: os.environ["PORT"]). Phir Restart dabao. Bot hai to port ki zaroorat hi nahi, listen wala hissa hata do.' },
+  { id: 'syntax', re: /syntaxerror|indentationerror|unexpected token|unexpected end of input/i,
+    title: '✏️ Code me likhne ki galti hai (syntax)',
+    fix: 'Logs me jis file aur line number par galti dikhi hai, editor me wo file kholo aur us line ke aas-paas dekho — aksar bracket, comma ya quote band karna reh jata hai. Theek karke Save + Restart karo.' },
+  { id: 'file-not-found', re: /\benoent\b|no such file or directory|filenotfounderror/i,
+    title: '📁 File nahi mili',
+    fix: 'Code jis file ko dhundh raha hai wo ZIP me nahi hai ya naam/path galat hai. File Manager me dekho file hai ya nahi, naam ki spelling (bade-chhote akshar bhi) milao, phir Restart karo.' },
+  { id: 'permission', re: /\beacces\b|\beperm\b|permission denied/i,
+    title: '🚫 Permission nahi mili',
+    fix: 'Code kahin aisi jagah likhne/padhne ki koshish kar raha hai jahan ijazat nahi. Apne app folder ke andar hi file banao, system folder (jaise /etc, /root) me mat likho. Port 1024 se neeche wala bhi mat lo.' },
+  { id: 'database', re: /mongo(server)?error|mongoose|postgres|mysql|redis|database.*(connect|refused|error|fail)|econnrefused.*(27017|5432|3306|6379)/i,
+    title: '🗄️ Database se jud nahi pa raha',
+    fix: 'Database ka link (connection string) Env me check karo — password aur naam sahi ho. Database wali site par "sab jagah se access" (0.0.0.0/0 ya allow all) chalu karo, warna server jud nahi payega. Phir Restart karo.' },
+  { id: 'network', re: /econnrefused|etimedout|enotfound|getaddrinfo|fetch failed|network.*(error|timeout)/i,
+    title: '🌐 Dusre server se jud nahi pa raha',
+    fix: 'Jis site/API se code jud raha hai wo band hai ya uska address galat hai. Address ki spelling check karo, thodi der baad Restart karke dekho.' },
+  { id: 'memory', re: /heap out of memory|allocation failed|memoryerror|\benomem\b|killed.*memory|out of memory/i,
+    title: '🧠 RAM khatm ho gayi',
+    fix: 'App zyada RAM kha raha hai. Badi file ek saath memory me mat uthao, ek-ek karke kaam karo. Setting me RAM limit lagao taaki bharne par khud restart ho jaye, aur bhaari app kam chalao.' },
+  { id: 'install-fail', re: /npm install fail|pip install fail|npm err!|could not find a version that satisfies/i,
+    title: '📥 Package install fail ho gaya',
+    fix: 'package.json / requirements.txt me package ka naam ya version galat ho sakta hai. Naam ki spelling check karo, version hata kar sirf naam likh kar dekho, phir naya code lagao.' },
+];
+function diagnoseLogs(lines) {
+  const all = Array.isArray(lines) ? lines.slice(-400) : [];
+  // sirf aakhri Start ke baad ke logs dekho — purani theek ho chuki galti na dikhe
+  let from = 0;
+  for (let i = all.length - 1; i >= 0; i--) {
+    if (all[i].includes('▶ Start:')) { from = i; break; }
+  }
+  const seg = all.slice(from);
+  const found = new Map();
+  for (const line of seg) {
+    for (const p of DIAG_PATTERNS) {
+      const m = line.match(p.re);
+      if (!m) continue;
+      const detailName = (m[1] || m[2] || m[3] || '').slice(0, 80);
+      const key = p.id + ':' + detailName.toLowerCase();
+      const timeM = line.match(/^\[([0-9:]+)\]/);
+      if (found.has(key)) {
+        const cur = found.get(key);
+        cur.count++;
+        cur.line = redactLogLine(line);
+        if (timeM) cur.at = timeM[1];
+      } else {
+        found.set(key, {
+          id: p.id, title: p.title, fix: p.fix,
+          detail: detailName, line: redactLogLine(line),
+          count: 1, at: timeM ? timeM[1] : null,
+        });
+      }
+      break; // ek line = ek hi galti
+    }
+  }
+  return [...found.values()].slice(0, 8);
+}
+function getLogLines(slug) {
+  const buf = logBuffers.get(slug);
+  if (buf && buf.length) return buf;
+  try {
+    const fp = path.join(appDir(slug), 'app.log');
+    const st = fs.statSync(fp);
+    const fd = fs.openSync(fp, 'r');
+    const len = Math.min(st.size, 256 * 1024);
+    const b = Buffer.alloc(len);
+    fs.readSync(fd, b, 0, len, st.size - len);
+    fs.closeSync(fd);
+    return b.toString('utf8').split('\n').filter(Boolean).slice(-MAX_LOG_LINES);
+  } catch (e) { return []; }
+}
+function diagnoseApp(meta) {
+  if (!meta || meta.type === 'static') return [];
+  const lines = getLogLines(meta.slug);
+  const sig = meta.status + '|' + lines.length + '|' + (lines[lines.length - 1] || '');
+  const cached = diagCache.get(meta.slug);
+  if (cached && cached.sig === sig) return cached.value;
+  let value = diagnoseLogs(lines);
+  if (!value.length && ['crashed', 'error'].includes(meta.status)) {
+    value = [{
+      id: 'crash-unknown', title: '💥 App baar-baar band ho raha hai',
+      fix: 'Pakki wajah logs me nahi mili. Terminal logs ki aakhri 10-15 line padho — wahi asli galti likhi hoti hai. Code theek karke Restart dabao.',
+      detail: '', line: lines.length ? redactLogLine(lines[lines.length - 1]) : '', count: 1, at: null,
+    }];
+  }
+  diagCache.set(meta.slug, { sig, value });
+  return value;
+}
+
 // ---------- safe ZIP kholna (zip-slip + bomb rok) ----------
 function extractZip(buffer, dest) {
   // End of central directory dhundho
@@ -571,15 +684,17 @@ function startApp(slug, isRestart) {
     meta.pid = null;
     if (cur.stopping || !apps[slug]) { meta.status = 'stopped'; saveMeta(); return; }
     // crash auto-restart, badhte wait ke saath
+    const diag = diagnoseApp(meta);
+    const diagText = diag.length ? ' Galti: ' + diag[0].title.replace(/^\S+\s/, '') + (diag[0].detail ? ' (' + diag[0].detail + ')' : '') + ' — detail page par theek karna bhi likha hai.' : '';
     if (cur.restarts < MAX_RESTARTS) {
       const wait = Math.min(30000, 2000 * Math.pow(2, cur.restarts));
       meta.status = 'restarting'; addHistory(meta, 'crash', 'Crash hua, auto-restart try ' + (cur.restarts + 1) + '/' + MAX_RESTARTS); saveMeta();
-      addAlert(slug, 'crash', '💥 ' + meta.name + ' crash hua, auto-restart try ' + (cur.restarts + 1) + '/' + MAX_RESTARTS);
+      addAlert(slug, 'crash', '💥 ' + meta.name + ' crash hua, auto-restart try ' + (cur.restarts + 1) + '/' + MAX_RESTARTS + '.' + diagText);
       pushLog(slug, 'Crash! ' + Math.round(wait / 1000) + ' second me auto-restart (' + (cur.restarts + 1) + '/' + MAX_RESTARTS + ')');
       cur.restartTimer = setTimeout(() => { if (apps[slug] && !cur.stopping) startApp(slug, true); }, wait);
     } else {
       meta.status = 'crashed'; addHistory(meta, 'crashed', 'Baar-baar crash, auto-restart band'); saveMeta();
-      addAlert(slug, 'crashed', '💥 ' + meta.name + ' baar-baar crash ho raha hai, auto-restart band. Logs dekho.');
+      addAlert(slug, 'crashed', '💥 ' + meta.name + ' baar-baar crash ho raha hai, auto-restart band.' + (diagText || ' Logs dekho.'));
       pushLog(slug, 'Baar-baar crash ho raha hai, auto-restart band. Log dekho, fix karke Restart dabao.');
     }
   });
@@ -680,7 +795,10 @@ function dirSize(dir, depth = 0) {
   return total;
 }
 function publicMeta(meta) {
+  const diagnosis = diagnoseApp(meta);
+  const hasError = diagnosis.length > 0 && ['crashed', 'error', 'restarting', 'installing'].includes(meta.status);
   return {
+    diagnosis, hasError, hasWarning: diagnosis.length > 0 && !hasError,
     slug: meta.slug, name: meta.name, type: meta.type, status: meta.status,
     port: meta.port, path: '/apps/' + meta.slug + '/',
     createdAt: meta.createdAt, updatedAt: meta.updatedAt || meta.createdAt,
@@ -709,14 +827,16 @@ function serverStats() {
   const list = Object.values(apps);
   const by = key => list.reduce((acc, a) => { acc[a[key]] = (acc[a[key]] || 0) + 1; return acc; }, {});
   return {
-    version: 7,
+    version: 8,
     alertsUnread: alerts.filter(a => !a.read).length,
     serverUptimeMs: Math.round(process.uptime() * 1000),
     node: process.version, platform: process.platform, pid: process.pid,
     memory: { rss: mem.rss, heapUsed: mem.heapUsed, heapTotal: mem.heapTotal, systemTotal: os.totalmem(), systemFree: os.freemem() },
     cpu: { cores: os.cpus().length, load: os.loadavg().map(n => Math.round(n * 100) / 100) },
     disk,
-    apps: { total: list.length, byStatus: by('status'), byType: by('type'), codeSize: list.reduce((s, a) => s + publicMeta(a).codeSize, 0) },
+    apps: { total: list.length, byStatus: by('status'), byType: by('type'), codeSize: list.reduce((s, a) => s + publicMeta(a).codeSize, 0),
+      errorCount: list.filter(a => publicMeta(a).hasError).length,
+      warningCount: list.filter(a => publicMeta(a).hasWarning).length },
     history: metricsHistory.slice(-120),
     limits: { maxUploadMB: Math.round(MAX_UPLOAD / 1048576), maxExtractedMB: Math.round(MAX_EXTRACTED / 1048576) },
   };
@@ -1135,7 +1255,7 @@ const server = http.createServer(async (req, res) => {
   if (!pathname.startsWith('/apps/')) res.setHeader('X-Frame-Options', 'DENY');
   try {
     // health (public)
-    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 7, apps: Object.keys(apps).length });
+    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 8, apps: Object.keys(apps).length });
     if (pathname === '/favicon.svg' || pathname === '/logo.svg' || pathname === '/favicon.ico') {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
       return res.end(LOGO_SVG);
@@ -1438,7 +1558,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 404, { error: 'Rasta nahi mila' });
       }
 
-      const m = pathname.match(/^\/api\/apps\/([a-z0-9-]+)(?:\/(start|stop|restart|logs|env|redeploy|backup))?$/);
+      const m = pathname.match(/^\/api\/apps\/([a-z0-9-]+)(?:\/(start|stop|restart|logs|env|redeploy|backup|diagnosis))?$/);
       if (m) {
         const slug = m[1], action = m[2];
         const meta = apps[slug];
@@ -1451,7 +1571,7 @@ const server = http.createServer(async (req, res) => {
           stopApp(slug);
           delete apps[slug]; saveMeta();
           setTimeout(() => { fs.rmSync(appDir(slug), { recursive: true, force: true }); fs.rmSync(backupDir(slug), { recursive: true, force: true }); }, 500);
-          logBuffers.delete(slug);
+          logBuffers.delete(slug); diagCache.delete(slug);
           return sendJson(res, 200, { ok: true });
         }
         if (action === 'start' && req.method === 'POST') {
@@ -1556,6 +1676,10 @@ const server = http.createServer(async (req, res) => {
           deployApp(slug).catch(e => pushLog(slug, 'Deploy error: ' + e.message));
           return sendJson(res, 200, { ok: true, app: publicMeta(meta) });
         }
+        if (action === 'diagnosis' && req.method === 'GET') {
+          const pm = publicMeta(meta);
+          return sendJson(res, 200, { diagnosis: pm.diagnosis, hasError: pm.hasError, hasWarning: pm.hasWarning, status: meta.status });
+        }
         if (action === 'logs' && req.method === 'GET') {
           const q = (url.searchParams.get('q') || '').toLowerCase();
           let lines = logBuffers.get(slug) || [];
@@ -1582,7 +1706,8 @@ const server = http.createServer(async (req, res) => {
             req.on('close', () => { clearInterval(ping); set.delete(res); });
             return;
           }
-          return sendJson(res, 200, { logs: lines });
+          const pm = publicMeta(meta);
+          return sendJson(res, 200, { logs: lines, diagnosis: pm.diagnosis, hasError: pm.hasError, hasWarning: pm.hasWarning });
         }
       }
       return sendJson(res, 404, { error: 'Rasta nahi mila' });

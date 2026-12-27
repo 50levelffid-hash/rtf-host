@@ -102,6 +102,24 @@
   .urlRow code{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fcd34d;font-size:13px}
   .ramBar{height:7px;background:#08101f;border:1px solid #243650;border-radius:999px;overflow:hidden;margin:4px 0 8px}
   .ramBar i{display:block;height:100%;background:linear-gradient(90deg,var(--violet),var(--blue));border-radius:999px;transition:width .6s}
+  /* v8: logs error diagnosis */
+  .app.hasError{border-color:#fb7185;box-shadow:0 0 0 1px rgba(251,113,133,.45),0 10px 28px rgba(251,113,133,.12)}
+  .app.hasWarning{border-color:#f5b301}
+  .badge.err{background:rgba(251,113,133,.18);color:#fda4af;border:1px solid rgba(251,113,133,.5)}
+  .badge.warn{background:rgba(245,179,1,.16);color:#fcd34d;border:1px solid rgba(245,179,1,.45)}
+  .diagBox{border:1px solid rgba(251,113,133,.55);background:linear-gradient(165deg,rgba(251,113,133,.13),transparent 60%),var(--card2);border-radius:15px;padding:14px 15px;margin:11px 0}
+  .diagBox.warn{border-color:rgba(245,179,1,.55);background:linear-gradient(165deg,rgba(245,179,1,.12),transparent 60%),var(--card2)}
+  .diagBox.ok{border-color:rgba(74,222,128,.45);background:linear-gradient(165deg,rgba(74,222,128,.10),transparent 60%),var(--card2)}
+  .diagBox h3{margin:0 0 8px;font-size:16.5px}
+  .diagItem{padding:9px 0;border-top:1px dashed var(--line)}
+  .diagItem:first-of-type{border-top:0}
+  .diagItem b{font-size:15px}
+  .diagItem .fix{color:var(--text);font-size:13.5px;line-height:1.65;margin-top:4px}
+  .diagItem .line{color:var(--muted);font-family:ui-monospace,monospace;font-size:11.5px;word-break:break-word;margin-top:5px;background:rgba(0,0,0,.18);border-radius:8px;padding:6px 8px}
+  .diagMini{border:1px solid rgba(251,113,133,.5);background:rgba(251,113,133,.10);border-radius:11px;padding:9px 11px;margin:9px 0;font-size:13.5px;line-height:1.6}
+  .diagMini.warn{border-color:rgba(245,179,1,.5);background:rgba(245,179,1,.09)}
+  .errorBanner{display:none;border:1px solid rgba(251,113,133,.6);background:linear-gradient(165deg,rgba(251,113,133,.16),transparent 65%),var(--card2);border-radius:15px;padding:13px 15px;margin:0 0 14px;font-size:14.5px;line-height:1.6;cursor:pointer}
+  .errorBanner.show{display:block}
   /* templates */
   .tplGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:13px}
   .tpl{border:1px solid var(--line);border-radius:18px;padding:19px;background:linear-gradient(165deg,rgba(56,189,248,.09),transparent 55%),var(--card2);animation:rise .45s ease both;transition:transform .16s,border-color .16s}
@@ -225,7 +243,7 @@
       <button class="iconBtn" id="themeBtn" onclick="toggleTheme()" title="Light / Dark">🌙</button>
       <button class="iconBtn" id="langBtn" onclick="toggleLang()" title="Hindi / English">EN</button>
     </div>
-    <div class="ver"><b>● ONLINE</b><br>Version 7</div>
+    <div class="ver"><b>● ONLINE</b><br>Version 8</div>
   </div>
 </header>
 
@@ -260,6 +278,7 @@
         <div class="stat"><b id="stSize">0 KB</b><span>Code size</span></div>
       </div>
 
+      <div class="errorBanner" id="errorBanner" onclick="showView('apps')"></div>
       <div class="card">
         <div class="row"><h2 style="flex:1;margin:0" data-i18n="serverHealth">🖥️ Server ki halat</h2>
         <button class="ghost small" onclick="loadStats();loadApps()">🔄 Refresh</button>
@@ -300,6 +319,7 @@
           <button class="chip" data-status="crashed" onclick="setStatus(this)">💥 Crash</button>
           <button class="chip" data-status="installing" onclick="setStatus(this)">📥 Install ho raha</button>
         </div>
+        <div class="errorBanner" id="appsErrorBanner"></div>
         <div id="apps"><div class="hint">Load ho raha hai...</div></div>
       </div>
     </section>
@@ -435,6 +455,7 @@
         <div id="backupList"><div class="hint">Load ho raha hai...</div></div>
       </div>
 
+      <div id="diagBox"></div>
       <div class="card">
         <div class="row"><h2 style="flex:1;margin:0" data-i18n="terminal">💻 Terminal — live logs</h2>
         <button class="ghost small" onclick="downloadLogs()">⬇ Download</button></div>
@@ -794,19 +815,82 @@ function ramLine(a){
   return '🧠 RAM: <b>'+fmtBytes(a.memoryBytes)+'</b>'+(total?' ('+pct.toFixed(1)+'% server ki)':'')+
     '<div class="ramBar"><i style="width:'+Math.max(pct,1.5)+'%"></i></div>';
 }
+// ---------- v8: logs galti diagnosis ----------
+function diagBadge(a){
+  if(a.hasError) return '<span class="badge err">⚠️ GALTI MILI</span>';
+  if(a.hasWarning) return '<span class="badge warn">⚠️ DHYAAN DO</span>';
+  return '';
+}
+function diagMiniHtml(a){
+  if(!a.diagnosis||!a.diagnosis.length) return '';
+  const d=a.diagnosis[0];
+  return '<div class="diagMini'+(a.hasError?'':' warn')+'"><b>'+esc(d.title)+'</b>'+
+    (d.detail?' — <b>'+esc(d.detail)+'</b>':'')+
+    (a.diagnosis.length>1?' <span class="hint">(+'+(a.diagnosis.length-1)+' aur galti)</span>':'')+
+    '<br><span class="hint">Theek kaise kare, detail page par Hindi me likha hai.</span> '+
+    '<button class="ghost small" onclick="openDetail(\''+a.slug+'\')">🔍 Galti dekho</button></div>';
+}
+function diagBoxHtml(a){
+  if(!a) return '';
+  if(!a.diagnosis||!a.diagnosis.length){
+    return '<div class="diagBox ok"><h3>✅ Logs me koi galti nahi mili</h3>'+
+      '<div class="hint">Sab theek lag raha hai. Kuch gadbad lage to neeche terminal logs padho.</div></div>';
+  }
+  const head=a.hasError?'🔍 Logs me galti mili — theek aise karo':'⚠️ Logs me dhyaan dene wali baat';
+  return '<div class="diagBox'+(a.hasError?'':' warn')+'"><h3>'+head+'</h3>'+
+    a.diagnosis.map(d=>'<div class="diagItem"><b>'+esc(d.title)+'</b>'+
+      (d.detail?' — <b>'+esc(d.detail)+'</b>':'')+
+      (d.count>1?' <span class="hint">('+d.count+' baar aaya)</span>':'')+
+      (d.at?' <span class="hint">• '+esc(d.at)+'</span>':'')+
+      '<div class="fix">🛠️ '+esc(d.fix)+'</div>'+
+      (d.line?'<div class="line">'+esc(d.line)+'</div>':'')+
+      '</div>').join('')+
+    '<div class="row" style="margin-top:10px"><button class="ghost small" onclick="copyDiagnosis(\''+a.slug+'\')">📋 Galti copy karo</button>'+
+    '<button class="ghost small" onclick="act(\''+a.slug+'\',\'restart\')">🔁 Theek karke Restart dabao</button></div></div>';
+}
+async function copyDiagnosis(slug){
+  const a=allApps.find(x=>x.slug===slug);
+  if(!a||!a.diagnosis||!a.diagnosis.length) return;
+  const text='RTF Host — '+a.name+' ('+a.status+') ki galti:\n'+a.diagnosis.map((d,i)=>
+    (i+1)+'. '+d.title+(d.detail?' — '+d.detail:'')+'\n   Theek aise karo: '+d.fix+(d.line?'\n   Log: '+d.line:'')).join('\n');
+  try{ await navigator.clipboard.writeText(text); toast('📋 Galti copy ho gayi'); }
+  catch(e){
+    const ta=document.createElement('textarea'); ta.value=text; document.body.appendChild(ta);
+    ta.select(); document.execCommand('copy'); ta.remove(); toast('📋 Galti copy ho gayi');
+  }
+}
+function renderErrorBanners(){
+  const errApps=allApps.filter(a=>a.hasError);
+  const warnApps=allApps.filter(a=>a.hasWarning);
+  const html=errApps.length
+    ? '⚠️ <b>'+errApps.length+' app me galti mili:</b> '+errApps.map(a=>esc(a.name)).join(', ')+
+      '<br><span class="hint">App list me sabse upar laal border ke saath dikh rahe hain. Tap karke dekho, theek karna Hindi me likha hai.</span>'
+    : (warnApps.length
+      ? '⚠️ <b>'+warnApps.length+' app ke logs me dhyaan dene wali baat hai:</b> '+warnApps.map(a=>esc(a.name)).join(', ')
+      : '');
+  for(const id of ['errorBanner','appsErrorBanner']){
+    const el=$(id); if(!el) continue;
+    el.innerHTML=html;
+    el.classList.toggle('show',!!html);
+  }
+}
 function renderApps(){
   const q=($('searchBox').value||'').toLowerCase(), type=$('typeFilter').value;
   let list=allApps.filter(a=>
     (!q||(a.name+' '+a.slug+' '+a.type).toLowerCase().includes(q)) &&
     (!statusFilter||a.status===statusFilter) &&
     (!type||a.type===type));
+  // v8: galti wala app sabse upar, phir crash/band, phir baaki
+  const rank=a=>a.hasError?0:(a.hasWarning?1:(a.status==='crashed'||a.status==='error'?2:(a.status==='running'?4:3)));
+  list=list.slice().sort((x,y)=>rank(x)-rank(y));
+  renderErrorBanners();
   if(!allApps.length){ $('apps').innerHTML='<div class="empty"><span class="big">🚀</span>Abhi koi app nahi hai.<br>📦 Naya Host se file bhejo, ya ✨ Template se ek tap me banao.</div>'; return; }
   if(!list.length){ $('apps').innerHTML='<div class="empty"><span class="big">🔍</span>Is search/filter me koi app nahi mila.</div>'; return; }
   $('apps').innerHTML=list.map(a=>{
     const url=location.origin+a.path;
     const up=a.status==='running'&&a.startedAt?fmtUptime(Date.now()-a.startedAt):'—';
-    return '<div class="app"><h3 onclick="openDetail(\''+a.slug+'\')"><span class="dot '+a.status+'"></span>'+esc(a.name)+
-      '<span class="badge '+a.status+'">'+a.status.toUpperCase()+'</span>'+
+    return '<div class="app'+(a.hasError?' hasError':(a.hasWarning?' hasWarning':''))+'"><h3 onclick="openDetail(\''+a.slug+'\')"><span class="dot '+a.status+'"></span>'+esc(a.name)+
+      '<span class="badge '+a.status+'">'+a.status.toUpperCase()+'</span>'+diagBadge(a)+
       '<span class="badge type">'+(TYPE_ICON[a.type]||'')+' '+a.type.toUpperCase()+'</span>'+
       '<span class="badge src">'+(SRC_LABEL[a.source]||'📁 Upload')+'</span></h3>'+
       '<div class="urlRow"><code>'+esc(url)+'</code>'+
@@ -817,7 +901,7 @@ function renderApps(){
       '<br>'+ramLine(a)+
       '📅 Bana: '+fmtDate(a.createdAt)+' &nbsp;•&nbsp; ✏️ Badla: '+fmtDate(a.updatedAt)+
       (a.envKeys.length?'<br>🔑 Env: '+a.envKeys.map(esc).join(', ')+' (value chhupi hai)':'')+
-      '</div>'+appActions(a)+'</div>';
+      '</div>'+diagMiniHtml(a)+appActions(a)+'</div>';
   }).join('');
 }
 function renderActivity(){
@@ -856,7 +940,7 @@ function renderDetail(){
   $('detailBody').innerHTML=
     '<div class="card"><h2 style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:4px">'+
     '<span class="dot '+a.status+'"></span>'+esc(a.name)+
-    '<span class="badge '+a.status+'">'+a.status.toUpperCase()+'</span>'+
+    '<span class="badge '+a.status+'">'+a.status.toUpperCase()+'</span>'+diagBadge(a)+
     '<span class="badge type">'+(TYPE_ICON[a.type]||'')+' '+a.type.toUpperCase()+'</span>'+
     '<span class="badge src">'+(SRC_LABEL[a.source]||'📁 Upload')+'</span></h2>'+
     (a.sourceDetail?'<div class="hint">'+esc(a.sourceDetail)+'</div>':'')+
@@ -872,6 +956,7 @@ function renderDetail(){
     '🔁 Restart: <b>'+a.restarts+'</b> &nbsp;•&nbsp; 📅 Bana: '+fmtDate(a.createdAt)+' &nbsp;•&nbsp; ✏️ Badla: '+fmtDate(a.updatedAt)+
     (a.envKeys.length?'<br>🔑 Env: '+a.envKeys.map(esc).join(', ')+' (value chhupi hai)':'<br>🔑 Env: koi setting nahi')+
     '</div>'+appActions(a)+'</div>';
+  $('diagBox').innerHTML=diagBoxHtml(a);
   if(a.analytics) renderAnalytics(a.analytics);
   const hist=(a.history||[]).slice().reverse();
   const icon={created:'🚀 Bana',start:'▶️ Start',stop:'⏹️ Stop',restart:'🔁 Restart',redeploy:'♻️ Naya code',env:'🔑 Env',backup:'⬇️ Backup',crash:'💥 Crash',crashed:'💥 Crash band'};
@@ -1139,7 +1224,11 @@ function openLogs(slug){
   $('logSearch').value='';
   renderLogs();
   logSource=new EventSource('/api/apps/'+slug+'/logs?stream=1');
-  logSource.onmessage=e=>{ logLines.push(JSON.parse(e.data)); if(logLines.length>1200) logLines.splice(0,logLines.length-1200); renderLogs(); };
+  logSource.onmessage=e=>{ const line=JSON.parse(e.data); logLines.push(line); if(logLines.length>1200) logLines.splice(0,logLines.length-1200); renderLogs();
+    // v8: nayi galti wali line aaye to diagnosis khud taza ho jaye
+    if(/error|crash|unauthorized|eaddrinuse|enoent|syntaxerror|out of memory|conflict/i.test(line)&&!window._diagTimer){
+      window._diagTimer=setTimeout(()=>{ window._diagTimer=null; loadApps(); },1500);
+    } };
 }
 function colorLog(line){
   let h=esc(line);
