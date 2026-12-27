@@ -1,7 +1,0 @@
-providers = ["node", "python"]
-
-[phases.setup]
-nixPkgs = ["...", "python311"]
-
-[start]
-cmd = "node server.js"

@@ -179,11 +179,11 @@ async function waitStatus(slug, want, timeout = 30000) {
     }
 
     // ---- v4: stats, search/filter, env edit, backup, logs download/search, redeploy, favicon ----
-    ok((await req('/health')).json.version === 9, 'health version 9');
+    ok((await req('/health')).json.version === 10, 'health version 10');
     const fav = await fetch(BASE + '/favicon.svg');
     ok(fav.status === 200 && (await fav.text()).includes('<svg'), 'favicon/logo svg mila');
     const stats = await req('/api/stats');
-    ok(stats.status === 200 && stats.json.version === 9 && stats.json.memory.systemTotal > 0 && stats.json.cpu.cores >= 1 && stats.json.apps.total >= 3, 'server stats mila');
+    ok(stats.status === 200 && stats.json.version === 10 && stats.json.memory.systemTotal > 0 && stats.json.cpu.cores >= 1 && stats.json.apps.total >= 3, 'server stats mila');
     ok((await fetch(BASE + '/api/stats')).status === 401, 'bina login stats band');
     const filtered = await req('/api/apps?q=test%20node&type=node&status=running');
     ok(filtered.json.apps.length === 1 && filtered.json.apps[0].slug === n.json.app.slug, 'app search/filter kaam kiya');
@@ -284,14 +284,14 @@ async function waitStatus(slug, want, timeout = 30000) {
     const stats5 = await req('/api/stats');
     ok(Array.isArray(stats5.json.history) && stats5.json.history.length >= 1 && typeof stats5.json.history[0].ramUsed === 'number', 'overview graph ka data mila');
     const dash5 = await req('/');
-    ok(dash5.text.includes('bottomNav') && dash5.text.includes('sidebar') && dash5.text.includes('chartRam') && dash5.text.includes('Terminal') && dash5.text.includes('Deploy history') && dash5.text.includes('GitHub se import') && dash5.text.includes('One-Click Template') && dash5.text.includes('Version 9'), 'v5 dashboard (nav/graph/terminal/history/github/template) mila');
+    ok(dash5.text.includes('bottomNav') && dash5.text.includes('sidebar') && dash5.text.includes('chartRam') && dash5.text.includes('Terminal') && dash5.text.includes('Deploy history') && dash5.text.includes('GitHub se import') && dash5.text.includes('One-Click Template') && dash5.text.includes('Version 10'), 'v5 dashboard (nav/graph/terminal/history/github/template) mila');
 
 
     // ---- v6: editor/file manager, RAM limit, auto backup, analytics, alerts, theme/lang ----
     const dash6 = await req('/');
     ok(dash6.text.includes('data-theme') && dash6.text.includes('rtfLang') && dash6.text.includes('alertBtn') &&
        dash6.text.includes('File Manager + Code Editor') && dash6.text.includes('Visit Analytics') &&
-       dash6.text.includes('setRamLimit') && dash6.text.includes('backupList') && dash6.text.includes('Version 9'),
+       dash6.text.includes('setRamLimit') && dash6.text.includes('backupList') && dash6.text.includes('Version 10'),
        'v6 dashboard (editor/analytics/settings/backup/alert/theme/lang) mila');
     for (const path of ['/api/alerts',
       '/api/apps/' + s.json.app.slug + '/files',
@@ -377,7 +377,7 @@ async function waitStatus(slug, want, timeout = 30000) {
     const dash8 = await req('/');
     ok(dash8.text.includes('diagBox') && dash8.text.includes('errorBanner') &&
        dash8.text.includes('Galti copy karo') && dash8.text.includes('GALTI MILI') &&
-       dash8.text.includes('hasError') && dash8.text.includes('Version 9'),
+       dash8.text.includes('hasError') && dash8.text.includes('Version 10'),
        'v8 dashboard (diagnosis box/banner/badge/copy) mila');
     // app jo kai tarah ki galti logs me likhe par chalta rahe
     const diagCode = [

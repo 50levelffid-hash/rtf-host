@@ -175,3 +175,6 @@ crash alert me galti ka naam), aur bina-login sab band — kul 145 check hote ha
 
 ## Version 9 — Python server par bhi
 - Railway image me Node ke saath Python bhi aata hai (`nixpacks.toml`, providers node + python), isliye Python app ka `spawn python3 ENOENT` error nahi aayega.
+
+## Version 10 — Dockerfile se pakka Python
+- `nixpacks.toml` hata diya; ab `Dockerfile` (node:20-slim) apt se `python3`, `python3-pip`, `python3-venv` lagata hai, isliye `python3` PATH me pakka milta hai aur Python app ka `spawn python3 ENOENT` nahi aata.
