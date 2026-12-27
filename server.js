@@ -827,7 +827,7 @@ function serverStats() {
   const list = Object.values(apps);
   const by = key => list.reduce((acc, a) => { acc[a[key]] = (acc[a[key]] || 0) + 1; return acc; }, {});
   return {
-    version: 8,
+    version: 9,
     alertsUnread: alerts.filter(a => !a.read).length,
     serverUptimeMs: Math.round(process.uptime() * 1000),
     node: process.version, platform: process.platform, pid: process.pid,
@@ -1255,7 +1255,7 @@ const server = http.createServer(async (req, res) => {
   if (!pathname.startsWith('/apps/')) res.setHeader('X-Frame-Options', 'DENY');
   try {
     // health (public)
-    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 8, apps: Object.keys(apps).length });
+    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 9, apps: Object.keys(apps).length });
     if (pathname === '/favicon.svg' || pathname === '/logo.svg' || pathname === '/favicon.ico') {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
       return res.end(LOGO_SVG);
