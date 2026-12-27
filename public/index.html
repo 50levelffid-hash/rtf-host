@@ -2,34 +2,45 @@
 <html lang="hi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0b1220">
 <title>RTF Host — Apna Hosting Server</title>
 <link rel="icon" type="image/svg+xml" href="/favicon.svg">
 <style>
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  :root{--bg:#070c16;--card:#101a2c;--card2:#0c1524;--line:#22334f;--text:#eaf0fa;--muted:#94a8c2;--gold:#f5b301;--green:#4ade80;--red:#fb7185;--blue:#38bdf8;--yellow:#facc15}
+  :root{--bg:#060b15;--card:#0f192c;--card2:#0b1424;--line:#21334f;--text:#eaf0fa;--muted:#94a8c2;--gold:#f5b301;--green:#4ade80;--red:#fb7185;--blue:#38bdf8;--yellow:#facc15;--violet:#a78bfa}
   html{scroll-behavior:smooth}
-  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(900px 420px at 85% -80px,rgba(56,189,248,.16),transparent 60%),radial-gradient(800px 400px at 5% -60px,rgba(245,179,1,.13),transparent 60%),var(--bg);color:var(--text);min-height:100vh}
-  header{position:sticky;top:0;z-index:20;backdrop-filter:blur(14px);background:rgba(9,15,27,.86);border-bottom:1px solid var(--line)}
-  .head{max-width:1060px;margin:0 auto;padding:14px 16px;display:flex;gap:14px;align-items:center}
-  .logo{width:52px;height:52px;border-radius:14px;box-shadow:0 8px 24px rgba(245,179,1,.25);animation:float 3.2s ease-in-out infinite}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--text);min-height:100vh;
+    background:radial-gradient(950px 430px at 88% -90px,rgba(56,189,248,.17),transparent 60%),
+               radial-gradient(820px 420px at 2% -70px,rgba(245,179,1,.14),transparent 60%),
+               radial-gradient(700px 500px at 50% 115%,rgba(167,139,250,.10),transparent 60%),var(--bg)}
+  header{position:sticky;top:0;z-index:40;backdrop-filter:blur(16px);background:rgba(8,14,25,.88);border-bottom:1px solid var(--line)}
+  .head{max-width:1240px;margin:0 auto;padding:12px 16px;display:flex;gap:13px;align-items:center}
+  .logo{width:50px;height:50px;border-radius:14px;box-shadow:0 8px 26px rgba(245,179,1,.28);animation:float 3.2s ease-in-out infinite}
   @keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
-  h1{margin:0;font-size:28px;letter-spacing:.6px;line-height:1}h1 span{color:var(--gold)}
-  .sub{color:var(--muted);margin-top:5px;font-size:13.5px;line-height:1.45}
+  h1{margin:0;font-size:27px;letter-spacing:.6px;line-height:1}h1 span{color:var(--gold)}
+  .sub{color:var(--muted);margin-top:4px;font-size:13px;line-height:1.4}
   .ver{margin-left:auto;text-align:right;color:var(--muted);font-size:12px;white-space:nowrap}
   .ver b{color:var(--green)}
-  main{max-width:1060px;margin:0 auto;padding:16px 14px 70px}
-  .card{background:linear-gradient(180deg,rgba(255,255,255,.025),transparent),var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin:16px 0;box-shadow:0 14px 34px rgba(0,0,0,.38);animation:rise .45s ease both}
+  .layout{max-width:1240px;margin:0 auto;display:flex;align-items:flex-start}
+  /* sidebar (badi screen) */
+  #sidebar{display:none}
+  main{flex:1;min-width:0;padding:16px 16px 96px}
+  .view{display:none}
+  .view.on{display:block;animation:viewIn .38s cubic-bezier(.2,.9,.25,1) both}
+  @keyframes viewIn{from{opacity:0;transform:translateY(14px) scale(.995)}to{opacity:1;transform:none}}
+  .card{background:linear-gradient(180deg,rgba(255,255,255,.028),transparent),var(--card);border:1px solid var(--line);border-radius:19px;padding:18px;margin:15px 0;box-shadow:0 16px 38px rgba(0,0,0,.4);animation:rise .45s ease both}
   @keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
   h2{margin:0 0 12px;font-size:19px}
+  .viewTitle{font-size:24px;margin:4px 0 2px}
+  .viewSub{color:var(--muted);font-size:13.5px;margin-bottom:8px;line-height:1.55}
   label{display:block;font-size:13px;color:var(--muted);margin:13px 0 5px}
   input,textarea,select{width:100%;padding:12px;border-radius:11px;border:1px solid #2c3d59;background:#08101f;color:#fff;font-size:15px;outline:none;transition:border-color .15s,box-shadow .15s}
   input:focus,textarea:focus,select:focus{border-color:var(--gold);box-shadow:0 0 0 3px rgba(245,179,1,.18)}
-  textarea{min-height:72px;font-family:ui-monospace,monospace;font-size:13px;resize:vertical}
-  button{cursor:pointer;border:0;border-radius:11px;padding:11px 17px;font-size:15px;font-weight:750;transition:transform .12s,filter .12s}
-  button:hover{filter:brightness(1.12)}button:active{transform:scale(.97)}button:disabled{opacity:.55;cursor:wait}
-  .gold{background:linear-gradient(135deg,#ffd34d,var(--gold));color:#141000}
+  textarea{min-height:70px;font-family:ui-monospace,monospace;font-size:13px;resize:vertical}
+  button{cursor:pointer;border:0;border-radius:11px;padding:11px 17px;font-size:15px;font-weight:750;transition:transform .12s,filter .12s,background .15s;font-family:inherit}
+  button:hover{filter:brightness(1.13)}button:active{transform:scale(.96)}button:disabled{opacity:.55;cursor:wait}
+  .gold{background:linear-gradient(135deg,#ffd34d,var(--gold));color:#141000;box-shadow:0 8px 22px rgba(245,179,1,.22)}
   .ghost{background:#1b2a44;color:#dbe6f5;border:1px solid #2c3d59}
   .danger{background:#3a1620;color:#ff9db0;border:1px solid #6e2436}
   .small{padding:8px 12px;font-size:13px;border-radius:9px}
@@ -38,9 +49,20 @@
   .err{color:var(--red);font-weight:700;margin-top:10px;line-height:1.5}
   .ok{color:var(--green);font-weight:700;margin-top:10px;line-height:1.6;word-break:break-all}
   #loginBox{max-width:430px;margin:44px auto}
-  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-top:4px}
-  .stat{background:var(--card2);border:1px solid var(--line);border-radius:15px;padding:13px 14px;animation:rise .45s ease both}
-  .stat b{font-size:24px;display:block;line-height:1.1}.stat span{color:var(--muted);font-size:12px}
+  /* bottom nav (mobile) */
+  #bottomNav{position:fixed;left:0;right:0;bottom:0;z-index:45;display:none;
+    background:rgba(8,14,25,.94);backdrop-filter:blur(18px);border-top:1px solid var(--line);
+    padding:7px 6px calc(7px + env(safe-area-inset-bottom))}
+  #bottomNav .navRow{display:flex;max-width:560px;margin:0 auto}
+  .navBtn{flex:1;background:transparent;color:var(--muted);border-radius:13px;padding:7px 2px 5px;font-size:11px;font-weight:750;display:flex;flex-direction:column;align-items:center;gap:2px;position:relative}
+  .navBtn .ic{font-size:20px;line-height:1;transition:transform .2s}
+  .navBtn.on{color:var(--gold);background:rgba(245,179,1,.10)}
+  .navBtn.on .ic{transform:translateY(-2px) scale(1.14)}
+  /* stats + graphs */
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:11px;margin-top:6px}
+  .stat{background:var(--card2);border:1px solid var(--line);border-radius:16px;padding:14px;animation:rise .45s ease both;position:relative;overflow:hidden}
+  .stat::after{content:"";position:absolute;inset:auto -30% -70% -30%;height:70%;background:radial-gradient(closest-side,rgba(56,189,248,.16),transparent);pointer-events:none}
+  .stat b{font-size:25px;display:block;line-height:1.1}.stat span{color:var(--muted);font-size:12px}
   .serverGrid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px 22px}
   .meter{font-size:13px;color:var(--muted)}
   .meter .row{justify-content:space-between;margin-bottom:5px}
@@ -48,15 +70,22 @@
   .bar{height:9px;background:#08101f;border:1px solid #243650;border-radius:999px;overflow:hidden}
   .bar i{display:block;height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,var(--blue),var(--green));transition:width .6s ease}
   .bar i.warn{background:linear-gradient(90deg,var(--yellow),#fb923c)}
+  .graphGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+  .graphBox{background:#08101f;border:1px solid #22334f;border-radius:15px;padding:12px}
+  .graphBox h3{margin:0 0 2px;font-size:13.5px}
+  .graphBox .gv{font-size:20px;font-weight:850}
+  .graphBox canvas{width:100%;height:74px;display:block;margin-top:6px}
   .drop{border:1.8px dashed #36507a;border-radius:15px;padding:18px;text-align:center;background:rgba(56,189,248,.045);transition:.15s;cursor:pointer}
-  .drop:hover,.drop.over{border-color:var(--gold);background:rgba(245,179,1,.07)}
-  .drop .big{font-size:30px}.drop b{display:block;margin:5px 0 2px}
+  .drop:hover,.drop.over{border-color:var(--gold);background:rgba(245,179,1,.07);transform:scale(1.005)}
+  .drop .big{font-size:30px}.drop b{display:block;margin:5px 0 2px;word-break:break-all}
   .chips{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
   .chip{padding:8px 14px;border-radius:999px;background:#16233a;color:#c7d5ea;border:1px solid #2a3e5f;font-size:13.5px;font-weight:700}
   .chip.on{background:var(--gold);color:#141000;border-color:var(--gold)}
   .toolbar{display:grid;grid-template-columns:1fr 170px;gap:10px}
-  .app{border:1px solid var(--line);border-radius:16px;padding:15px;margin:12px 0;background:linear-gradient(180deg,rgba(255,255,255,.02),transparent),var(--card2);animation:rise .4s ease both}
-  .app h3{margin:0;font-size:18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  /* app cards */
+  .app{border:1px solid var(--line);border-radius:17px;padding:15px;margin:12px 0;background:linear-gradient(180deg,rgba(255,255,255,.02),transparent),var(--card2);animation:rise .4s ease both;transition:border-color .15s,transform .15s}
+  .app:hover{border-color:#36507a;transform:translateY(-1px)}
+  .app h3{margin:0;font-size:18px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer}
   .dot{width:11px;height:11px;border-radius:50%;background:#64748b;flex:none}
   .dot.running{background:var(--green);box-shadow:0 0 0 0 rgba(74,222,128,.55);animation:pulse 1.8s infinite}
   .dot.installing,.dot.restarting{background:var(--yellow);animation:pulse 1.1s infinite}
@@ -66,31 +95,76 @@
   .badge.running{background:#0d3a24;color:var(--green)}.badge.stopped{background:#2a3342;color:#cbd5e1}
   .badge.installing,.badge.restarting{background:#3a2f0d;color:var(--yellow)}
   .badge.crashed,.badge.error{background:#3a1620;color:#ff9db0}.badge.type{background:#12314a;color:#7dd3fc}
-  .meta{color:var(--muted);font-size:13px;margin:9px 0;line-height:1.85;word-break:break-all}
-  .meta a{color:var(--gold);text-decoration:none}.meta a:hover{text-decoration:underline}
+  .badge.src{background:#241a45;color:#c4b5fd}
+  .meta{color:var(--muted);font-size:13px;margin:9px 0;line-height:1.9;word-break:break-all}
+  .meta b{color:var(--text)}
   .urlRow{display:flex;gap:8px;align-items:center;background:#08101f;border:1px solid #22334f;border-radius:11px;padding:8px 10px;margin:9px 0}
   .urlRow code{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fcd34d;font-size:13px}
-  pre{background:#04070e;border:1px solid #1e2c44;border-radius:13px;padding:13px;height:320px;overflow:auto;font-size:12.5px;line-height:1.55;color:#b7f7c9;white-space:pre-wrap;word-break:break-word;margin:10px 0 0}
-  pre mark{background:var(--gold);color:#111;border-radius:3px;padding:0 2px}
-  .modalWrap{position:fixed;inset:0;background:rgba(2,6,14,.72);backdrop-filter:blur(5px);z-index:50;display:none;align-items:flex-end;justify-content:center;padding:0}
+  .ramBar{height:7px;background:#08101f;border:1px solid #243650;border-radius:999px;overflow:hidden;margin:4px 0 8px}
+  .ramBar i{display:block;height:100%;background:linear-gradient(90deg,var(--violet),var(--blue));border-radius:999px;transition:width .6s}
+  /* templates */
+  .tplGrid{display:grid;grid-template-columns:repeat(3,1fr);gap:13px}
+  .tpl{border:1px solid var(--line);border-radius:18px;padding:19px;background:linear-gradient(165deg,rgba(56,189,248,.09),transparent 55%),var(--card2);animation:rise .45s ease both;transition:transform .16s,border-color .16s}
+  .tpl:hover{transform:translateY(-3px);border-color:var(--gold)}
+  .tpl .ic{font-size:40px;display:block;animation:float 3.4s ease-in-out infinite}
+  .tpl h3{margin:9px 0 5px;font-size:18px}
+  .tpl p{color:var(--muted);font-size:13.5px;line-height:1.6;margin:0 0 14px;min-height:44px}
+  /* detail + terminal */
+  .detailGrid{display:grid;grid-template-columns:repeat(4,1fr);gap:11px}
+  .terminal{background:#03060c;border:1px solid #1e2c44;border-radius:16px;overflow:hidden;box-shadow:inset 0 0 60px rgba(56,189,248,.05)}
+  .termHead{display:flex;align-items:center;gap:7px;background:#0b1424;border-bottom:1px solid #1e2c44;padding:10px 13px;font-size:12.5px;color:var(--muted)}
+  .termHead .td{width:11px;height:11px;border-radius:50%}
+  .termHead b{color:var(--text);font-family:ui-monospace,monospace;font-weight:600}
+  pre#logBox{margin:0;padding:13px;height:360px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.6;color:#b7f7c9;white-space:pre-wrap;word-break:break-word}
+  pre#logBox .lt{color:#5b7292}
+  pre#logBox .lerr{color:#fda4af}
+  pre#logBox .lok{color:#86efac}
+  pre#logBox .lwarn{color:#fde68a}
+  pre#logBox mark{background:var(--gold);color:#111;border-radius:3px;padding:0 2px}
+  .cursor{display:inline-block;width:8px;height:15px;background:var(--green);vertical-align:-2px;animation:blink 1.05s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+  /* history timeline */
+  .timeline{position:relative;margin:6px 0 2px 8px;padding-left:22px}
+  .timeline::before{content:"";position:absolute;left:5px;top:6px;bottom:6px;width:2px;background:linear-gradient(180deg,var(--gold),#22334f)}
+  .tlItem{position:relative;padding:7px 0;animation:rise .35s ease both}
+  .tlItem::before{content:"";position:absolute;left:-21px;top:13px;width:10px;height:10px;border-radius:50%;background:var(--gold);box-shadow:0 0 0 3px rgba(245,179,1,.18)}
+  .tlItem b{font-size:14px}
+  .tlItem .when{color:var(--muted);font-size:12px;margin-left:7px}
+  .tlItem .what{color:var(--muted);font-size:13px;line-height:1.55;word-break:break-word}
+  .activityItem{display:flex;gap:11px;padding:10px 2px;border-bottom:1px solid #18263f;align-items:flex-start;animation:rise .35s ease both}
+  .activityItem:last-child{border-bottom:0}
+  .activityItem .ai{font-size:19px;flex:none}
+  .activityItem .aw{color:var(--muted);font-size:12px}
+  .modalWrap{position:fixed;inset:0;background:rgba(2,6,14,.72);backdrop-filter:blur(5px);z-index:60;display:none;align-items:flex-end;justify-content:center}
   .modalWrap.open{display:flex}
   .modal{background:#111c2f;border:1px solid #2c4266;border-radius:20px 20px 0 0;width:100%;max-width:640px;max-height:92vh;overflow:auto;padding:20px;animation:sheet .28s ease both}
   @keyframes sheet{from{transform:translateY(34px);opacity:0}to{transform:none;opacity:1}}
   .envKey{display:flex;gap:8px;align-items:center;background:#08101f;border:1px solid #22334f;border-radius:11px;padding:9px 11px;margin:7px 0}
   .envKey code{flex:1;color:#fcd34d;word-break:break-all}
   .envKey span{color:var(--muted);font-size:12px}
-  #toast{position:fixed;left:50%;bottom:22px;transform:translate(-50%,80px);background:#12233d;color:#fff;border:1px solid #36507a;padding:12px 18px;border-radius:13px;font-weight:700;z-index:99;box-shadow:0 16px 40px rgba(0,0,0,.5);transition:transform .3s;max-width:92vw;text-align:center}
+  #toast{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translate(-50%,90px);background:#12233d;color:#fff;border:1px solid #36507a;padding:12px 18px;border-radius:13px;font-weight:700;z-index:99;box-shadow:0 16px 40px rgba(0,0,0,.5);transition:transform .3s;max-width:92vw;text-align:center}
   #toast.show{transform:translate(-50%,0)}
-  .empty{text-align:center;padding:28px 12px;color:var(--muted)}
+  .empty{text-align:center;padding:28px 12px;color:var(--muted);line-height:1.7}
   .empty .big{font-size:40px;display:block;margin-bottom:8px}
-  @media(max-width:640px){
-    .head{padding:12px}.logo{width:46px;height:46px}h1{font-size:24px}.sub{font-size:12.5px}.ver{display:none}
-    main{padding:12px 10px 60px}.card{padding:15px;border-radius:16px}
+  @media(min-width:900px){
+    #sidebar{display:block;width:218px;flex:none;position:sticky;top:75px;padding:18px 8px 18px 16px}
+    #sidebar .sideBtn{display:flex;align-items:center;gap:11px;width:100%;text-align:left;background:transparent;color:var(--muted);padding:12px 14px;border-radius:13px;font-size:15px;margin:3px 0}
+    #sidebar .sideBtn .ic{font-size:19px}
+    #sidebar .sideBtn.on{background:linear-gradient(90deg,rgba(245,179,1,.16),rgba(245,179,1,.04));color:var(--gold);box-shadow:inset 3px 0 0 var(--gold)}
+    #sidebar .sideFoot{color:var(--muted);font-size:12px;line-height:1.6;padding:14px;border-top:1px solid var(--line);margin-top:14px}
+    main{padding-bottom:56px}
+    #toast{bottom:26px}
+  }
+  @media(max-width:899px){
+    #bottomNav.show{display:block}
+    .head{padding:11px 12px}.logo{width:45px;height:45px}h1{font-size:23px}.sub{font-size:12px}.ver{display:none}
+    main{padding:12px 10px 104px}.card{padding:15px;border-radius:16px}
     .stats{grid-template-columns:repeat(2,1fr)}
-    .serverGrid{grid-template-columns:1fr}
+    .serverGrid,.graphGrid,.tplGrid{grid-template-columns:1fr}
+    .detailGrid{grid-template-columns:repeat(2,1fr)}
     .toolbar{grid-template-columns:1fr}
     .app .row button{flex:1 1 30%}
-    .modal{border-radius:20px 20px 0 0}
+    pre#logBox{height:320px}
   }
   @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -101,95 +175,195 @@
     <img class="logo" src="/logo.svg" alt="RTF Host logo">
     <div>
       <h1>RTF <span>HOST</span></h1>
-      <div class="sub">ZIP ya code file bhejo — site ho ya bot, khud host ho jayega aur URL mil jayega</div>
+      <div class="sub">ZIP, GitHub ya template — site ho ya bot, ek tap me host, URL haath me</div>
     </div>
-    <div class="ver"><b>● ONLINE</b><br>Version 4</div>
+    <div class="ver"><b>● ONLINE</b><br>Version 5</div>
   </div>
 </header>
-<main>
-  <div id="loginBox" class="card" style="display:none">
-    <h2>🔐 Password dalo</h2>
-    <div class="hint">Ye sirf tumhara hosting server hai. Password kisi ko mat dena.</div>
-    <label>Host password</label>
-    <input id="password" type="password" placeholder="••••••••" autocomplete="current-password">
-    <div style="height:14px"></div>
-    <button class="gold" style="width:100%" onclick="login()">Login karo</button>
-    <div id="loginErr" class="err"></div>
+
+<div id="loginBox" class="card" style="display:none">
+  <h2>🔐 Password dalo</h2>
+  <div class="hint">Ye sirf tumhara hosting server hai. Password kisi ko mat dena.</div>
+  <label>Host password</label>
+  <input id="password" type="password" placeholder="••••••••" autocomplete="current-password">
+  <div style="height:14px"></div>
+  <button class="gold" style="width:100%" onclick="login()">Login karo</button>
+  <div id="loginErr" class="err"></div>
+</div>
+
+<div class="layout" id="dash" style="display:none">
+  <nav id="sidebar">
+    <button class="sideBtn on" data-nav="overview" onclick="showView('overview')"><span class="ic">🏠</span>Overview</button>
+    <button class="sideBtn" data-nav="apps" onclick="showView('apps')"><span class="ic">🚀</span>Mere App</button>
+    <button class="sideBtn" data-nav="deploy" onclick="showView('deploy')"><span class="ic">📦</span>Naya Host</button>
+    <button class="sideBtn" data-nav="templates" onclick="showView('templates')"><span class="ic">✨</span>Template</button>
+    <div class="sideFoot">🔐 Password sirf tumhare paas rakho.<br>Code ki copy apne paas bhi rakho — server restart par app ud sakte hain.</div>
+  </nav>
+
+  <main>
+    <!-- ===== OVERVIEW ===== -->
+    <section class="view on" id="view-overview">
+      <div class="viewTitle">🏠 Overview</div>
+      <div class="viewSub">Server aur saare app ki halat ek nazar me.</div>
+      <div class="stats">
+        <div class="stat"><b id="stTotal">0</b><span>Kul app</span></div>
+        <div class="stat"><b id="stRunning" style="color:var(--green)">0</b><span>Chal rahe</span></div>
+        <div class="stat"><b id="stCrashed" style="color:var(--red)">0</b><span>Crash / band</span></div>
+        <div class="stat"><b id="stSize">0 KB</b><span>Code size</span></div>
+      </div>
+
+      <div class="card">
+        <div class="row"><h2 style="flex:1;margin:0">🖥️ Server ki halat</h2>
+        <button class="ghost small" onclick="loadStats();loadApps()">🔄 Refresh</button>
+        <button class="ghost small" onclick="logout()">Logout</button></div>
+        <div style="height:14px"></div>
+        <div class="serverGrid" id="serverStats"><div class="hint">Load ho raha hai...</div></div>
+        <div style="height:14px"></div>
+        <div class="graphGrid">
+          <div class="graphBox"><h3>🧠 RAM graph</h3><div class="gv" id="gvRam">—</div><canvas id="chartRam" width="520" height="150"></canvas><div class="hint">Pichhle kuch minute</div></div>
+          <div class="graphBox"><h3>⚙️ CPU load graph</h3><div class="gv" id="gvCpu">—</div><canvas id="chartCpu" width="520" height="150"></canvas><div class="hint">Zyada load = server bhaari</div></div>
+          <div class="graphBox"><h3>🚀 Chal rahe app</h3><div class="gv" id="gvApps">—</div><canvas id="chartApps" width="520" height="150"></canvas><div class="hint">Running app ki ginti</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row"><h2 style="flex:1;margin:0">🕐 Haal ki activity</h2>
+        <button class="ghost small" onclick="showView('apps')">Saare app dekho →</button></div>
+        <div id="activity"><div class="hint">Load ho raha hai...</div></div>
+      </div>
+    </section>
+
+    <!-- ===== APPS ===== -->
+    <section class="view" id="view-apps">
+      <div class="viewTitle">🚀 Mere App</div>
+      <div class="viewSub">App ke naam par tap karo — poori detail, RAM, history aur terminal logs khulenge.</div>
+      <div class="card">
+        <div class="toolbar">
+          <input id="searchBox" type="search" placeholder="🔍 App dhundho — naam likho..." oninput="renderApps()">
+          <select id="typeFilter" onchange="renderApps()">
+            <option value="">Sab type</option><option value="node">🟢 Node</option>
+            <option value="python">🐍 Python</option><option value="static">🌐 Site</option>
+          </select>
+        </div>
+        <div class="chips" id="statusChips">
+          <button class="chip on" data-status="" onclick="setStatus(this)">Sab</button>
+          <button class="chip" data-status="running" onclick="setStatus(this)">🟢 Chal rahe</button>
+          <button class="chip" data-status="stopped" onclick="setStatus(this)">⏹ Band</button>
+          <button class="chip" data-status="crashed" onclick="setStatus(this)">💥 Crash</button>
+          <button class="chip" data-status="installing" onclick="setStatus(this)">📥 Install ho raha</button>
+        </div>
+        <div id="apps"><div class="hint">Load ho raha hai...</div></div>
+      </div>
+    </section>
+
+    <!-- ===== DEPLOY ===== -->
+    <section class="view" id="view-deploy">
+      <div class="viewTitle">📦 Naya Host</div>
+      <div class="viewSub">File bhejo ya GitHub se lao — khud pehchan lega, package khud install karega.</div>
+
+      <div class="card">
+        <h2>📁 File / ZIP se host karo</h2>
+        <div class="hint">Static site (<b>.html</b>), Node bot (<b>.js / package.json</b>), Python bot (<b>.py / requirements.txt</b>) ya poora <b>ZIP</b> — single file ka naam kuch bhi ho chalega, jaise <b>index (1).js</b>.</div>
+        <label>App ka naam</label>
+        <input id="appName" placeholder="Jaise: Mera Bot">
+        <label>ZIP ya code file (max 150 MB)</label>
+        <div class="drop" id="dropZone" onclick="document.getElementById('appFile').click()">
+          <span class="big">📁</span><b id="dropText">File chuno ya yahan girao</b>
+          <span class="hint">.zip &nbsp;•&nbsp; .html &nbsp;•&nbsp; .js &nbsp;•&nbsp; .py</span>
+        </div>
+        <input id="appFile" type="file" accept=".zip,.html,.htm,.js,.py" style="display:none">
+        <label>Token / secret (masked — chat me kabhi mat bhejo)</label>
+        <div class="row">
+          <input id="tokenName" placeholder="BOT_TOKEN" style="flex:1;min-width:130px">
+          <input id="tokenValue" type="password" placeholder="••••••••••••" style="flex:2;min-width:180px" autocomplete="off">
+        </div>
+        <label>Aur env setting (ek line me ek, KEY=value)</label>
+        <textarea id="envText" placeholder="ADMIN_ID=123456&#10;CHANNEL=@mychannel"></textarea>
+        <div style="height:14px"></div>
+        <button class="gold" id="deployBtn" style="width:100%" onclick="deploy()">🚀 Host karo</button>
+        <div id="upWrap" style="display:none;margin-top:12px">
+          <div class="bar" style="height:18px"><i id="upBar"></i></div>
+          <div id="upText" class="hint" style="margin-top:6px"></div>
+        </div>
+        <div id="deployMsg"></div>
+      </div>
+
+      <div class="card">
+        <h2>🐙 GitHub se import karo</h2>
+        <div class="hint">Public GitHub repo ka link dalo — code khud download hokar host ho jayega. Branch chahiye to link me <b>/tree/branch-naam</b> wala page khol kar wahi link dalo. Private repo abhi nahi chalega.</div>
+        <label>GitHub repo URL</label>
+        <input id="ghUrl" type="url" placeholder="https://github.com/owner/repo" autocomplete="off">
+        <label>App ka naam (khali chhodo to repo ka naam)</label>
+        <input id="ghName" placeholder="Jaise: Mera GitHub Bot">
+        <label>Token / secret (masked)</label>
+        <div class="row">
+          <input id="ghTokenName" placeholder="BOT_TOKEN" style="flex:1;min-width:130px">
+          <input id="ghTokenValue" type="password" placeholder="••••••••••••" style="flex:2;min-width:180px" autocomplete="off">
+        </div>
+        <label>Aur env setting (KEY=value)</label>
+        <textarea id="ghEnv" placeholder="ADMIN_ID=123456"></textarea>
+        <div style="height:14px"></div>
+        <button class="gold" id="ghBtn" style="width:100%" onclick="importGithub()">🐙 GitHub se host karo</button>
+        <div id="ghMsg"></div>
+      </div>
+    </section>
+
+    <!-- ===== TEMPLATES ===== -->
+    <section class="view" id="view-templates">
+      <div class="viewTitle">✨ One-Click Template</div>
+      <div class="viewSub">Code nahi hai? Ek tap me taiyaar app host karo, baad me apna code laga lena.</div>
+      <div class="card">
+        <label>App ka naam (khali chhodo to template ka naam)</label>
+        <input id="tplName" placeholder="Jaise: Mera Naya Bot">
+        <label>Token / secret (bot ke liye, masked)</label>
+        <div class="row">
+          <input id="tplTokenName" placeholder="BOT_TOKEN" style="flex:1;min-width:130px">
+          <input id="tplTokenValue" type="password" placeholder="••••••••••••" style="flex:2;min-width:180px" autocomplete="off">
+        </div>
+      </div>
+      <div class="tplGrid" id="tplGrid"><div class="hint">Template load ho rahe hain...</div></div>
+      <div id="tplMsg"></div>
+    </section>
+
+    <!-- ===== APP DETAIL ===== -->
+    <section class="view" id="view-detail">
+      <button class="ghost small" onclick="showView('apps')">← Wapas app list</button>
+      <div id="detailBody" style="margin-top:12px"><div class="hint">Load ho raha hai...</div></div>
+
+      <div class="card">
+        <div class="row"><h2 style="flex:1;margin:0">💻 Terminal — live logs</h2>
+        <button class="ghost small" onclick="downloadLogs()">⬇ Download</button></div>
+        <label>Logs me dhundho</label>
+        <div class="row">
+          <input id="logSearch" type="search" placeholder="Jaise: error, start, crash..." oninput="renderLogs()" style="flex:2;min-width:180px">
+          <button class="ghost small" id="autoScrollBtn" onclick="toggleAutoScroll()">⬇ Auto-scroll: ON</button>
+          <button class="ghost small" onclick="clearLogView()">🧹 Saaf karo</button>
+        </div>
+        <div style="height:11px"></div>
+        <div class="terminal">
+          <div class="termHead"><span class="td" style="background:#fb7185"></span><span class="td" style="background:#facc15"></span><span class="td" style="background:#4ade80"></span>
+          <b id="logTitle">app</b><span>— live</span><span class="cursor"></span></div>
+          <pre id="logBox"></pre>
+        </div>
+        <div class="hint" id="logCount" style="margin-top:7px"></div>
+      </div>
+
+      <div class="card">
+        <h2>🕐 Deploy history</h2>
+        <div id="detailHistory"><div class="hint">—</div></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<nav id="bottomNav">
+  <div class="navRow">
+    <button class="navBtn on" data-nav="overview" onclick="showView('overview')"><span class="ic">🏠</span>Overview</button>
+    <button class="navBtn" data-nav="apps" onclick="showView('apps')"><span class="ic">🚀</span>App</button>
+    <button class="navBtn" data-nav="deploy" onclick="showView('deploy')"><span class="ic">📦</span>Host</button>
+    <button class="navBtn" data-nav="templates" onclick="showView('templates')"><span class="ic">✨</span>Template</button>
   </div>
-
-  <div id="dash" style="display:none">
-    <div class="stats">
-      <div class="stat"><b id="stTotal">0</b><span>Kul app</span></div>
-      <div class="stat"><b id="stRunning" style="color:var(--green)">0</b><span>Chal rahe</span></div>
-      <div class="stat"><b id="stCrashed" style="color:var(--red)">0</b><span>Crash / band</span></div>
-      <div class="stat"><b id="stSize">0 KB</b><span>Code size</span></div>
-    </div>
-
-    <div class="card">
-      <div class="row"><h2 style="flex:1;margin:0">🖥️ Server ki halat</h2>
-      <button class="ghost small" onclick="loadStats();loadApps()">🔄 Refresh</button>
-      <button class="ghost small" onclick="logout()">Logout</button></div>
-      <div style="height:14px"></div>
-      <div class="serverGrid" id="serverStats"><div class="hint">Load ho raha hai...</div></div>
-    </div>
-
-    <div class="card">
-      <h2>📦 Naya app host karo</h2>
-      <div class="hint">Static site (<b>.html</b>), Node bot (<b>.js / package.json</b>), Python bot (<b>.py / requirements.txt</b>) ya poora <b>ZIP</b> — single file ka naam kuch bhi ho chalega, jaise <b>index (1).js</b>. Khud pehchan lega, package khud install karega.</div>
-      <label>App ka naam</label>
-      <input id="appName" placeholder="Jaise: Mera Bot">
-      <label>ZIP ya code file (max 150 MB)</label>
-      <div class="drop" id="dropZone" onclick="document.getElementById('appFile').click()">
-        <span class="big">📁</span><b id="dropText">File chuno ya yahan girao</b>
-        <span class="hint">.zip &nbsp;•&nbsp; .html &nbsp;•&nbsp; .js &nbsp;•&nbsp; .py</span>
-      </div>
-      <input id="appFile" type="file" accept=".zip,.html,.htm,.js,.py" style="display:none">
-      <label>Token / secret (masked — chat me kabhi mat bhejo)</label>
-      <div class="row">
-        <input id="tokenName" placeholder="BOT_TOKEN" style="flex:1;min-width:130px">
-        <input id="tokenValue" type="password" placeholder="••••••••••••" style="flex:2;min-width:180px" autocomplete="off">
-      </div>
-      <label>Aur env setting (ek line me ek, KEY=value)</label>
-      <textarea id="envText" placeholder="ADMIN_ID=123456&#10;CHANNEL=@mychannel"></textarea>
-      <div style="height:14px"></div>
-      <button class="gold" id="deployBtn" style="width:100%" onclick="deploy()">🚀 Host karo</button>
-      <div id="upWrap" style="display:none;margin-top:12px">
-        <div class="bar" style="height:18px"><i id="upBar"></i></div>
-        <div id="upText" class="hint" style="margin-top:6px"></div>
-      </div>
-      <div id="deployMsg"></div>
-    </div>
-
-    <div class="card">
-      <h2>🚀 Mere app</h2>
-      <div class="toolbar">
-        <input id="searchBox" type="search" placeholder="🔍 App dhundho — naam likho..." oninput="renderApps()">
-        <select id="typeFilter" onchange="renderApps()">
-          <option value="">Sab type</option><option value="node">🟢 Node</option>
-          <option value="python">🐍 Python</option><option value="static">🌐 Site</option>
-        </select>
-      </div>
-      <div class="chips" id="statusChips">
-        <button class="chip on" data-status="" onclick="setStatus(this)">Sab</button>
-        <button class="chip" data-status="running" onclick="setStatus(this)">🟢 Chal rahe</button>
-        <button class="chip" data-status="stopped" onclick="setStatus(this)">⏹ Band</button>
-        <button class="chip" data-status="crashed" onclick="setStatus(this)">💥 Crash</button>
-        <button class="chip" data-status="installing" onclick="setStatus(this)">📥 Install ho raha</button>
-      </div>
-      <div id="apps"><div class="hint">Load ho raha hai...</div></div>
-    </div>
-
-    <div class="card" id="logCard" style="display:none">
-      <div class="row"><h2 style="flex:1;margin:0">📜 Live logs — <span id="logTitle"></span></h2>
-      <button class="ghost small" onclick="downloadLogs()">⬇ Download</button>
-      <button class="ghost small" onclick="closeLogs()">Band karo</button></div>
-      <label>Logs me dhundho</label>
-      <input id="logSearch" type="search" placeholder="Jaise: error, start, crash..." oninput="renderLogs()">
-      <pre id="logBox"></pre>
-      <div class="hint" id="logCount" style="margin-top:7px"></div>
-    </div>
-  </div>
-</main>
+</nav>
 
 <div class="modalWrap" id="envModal">
   <div class="modal">
@@ -218,11 +392,12 @@
 
 <script>
 let logSource=null, currentLogSlug=null, logLines=[], allApps=[], statusFilter='', envSlug=null, replaceSlug=null;
+let currentView='overview', detailSlug=null, autoScroll=true, lastStats=null;
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let toastTimer=null;
 function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2600); }
-function fmtBytes(n){ if(!n) return '0 KB'; const u=['B','KB','MB','GB']; let i=0; while(n>=1024&&i<3){n/=1024;i++;} return (i?n.toFixed(1):n)+' '+u[i]; }
+function fmtBytes(n){ if(n===null||n===undefined) return '—'; if(!n) return '0 KB'; const u=['B','KB','MB','GB']; let i=0; while(n>=1024&&i<3){n/=1024;i++;} return (i?n.toFixed(1):n)+' '+u[i]; }
 function fmtUptime(ms){
   if(!ms) return '—';
   const s=Math.floor(ms/1000),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
@@ -232,16 +407,39 @@ function fmtUptime(ms){
   return s+' second';
 }
 function fmtDate(ts){ return ts?new Date(ts).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):'—'; }
+function fmtAgo(ts){
+  if(!ts) return '—';
+  const s=Math.floor((Date.now()-ts)/1000);
+  if(s<60) return 'abhi-abhi';
+  if(s<3600) return Math.floor(s/60)+' minute pehle';
+  if(s<86400) return Math.floor(s/3600)+' ghante pehle';
+  return Math.floor(s/86400)+' din pehle';
+}
 async function api(path,opts){
   const r=await fetch(path,opts);
   const data=await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(data.error||('Error '+r.status));
   return data;
 }
+function showView(name){
+  currentView=name;
+  document.querySelectorAll('.view').forEach(v=>v.classList.toggle('on',v.id==='view-'+name));
+  document.querySelectorAll('[data-nav]').forEach(b=>b.classList.toggle('on',b.dataset.nav===name));
+  if(name!=='detail') closeLogStream();
+  window.scrollTo({top:0,behavior:'smooth'});
+  if(name==='overview'){ loadStats(); loadApps(); }
+  if(name==='apps') loadApps();
+}
 async function boot(){
   const me=await api('/api/me');
-  if(me.loggedIn){ $('loginBox').style.display='none'; $('dash').style.display='block'; loadApps(); loadStats(); }
-  else{ $('loginBox').style.display='block'; $('dash').style.display='none'; }
+  if(me.loggedIn){
+    $('loginBox').style.display='none'; $('dash').style.display='flex';
+    $('bottomNav').classList.add('show');
+    loadApps(); loadStats(); loadTemplates();
+  }else{
+    $('loginBox').style.display='block'; $('dash').style.display='none';
+    $('bottomNav').classList.remove('show');
+  }
 }
 async function login(){
   $('loginErr').textContent='';
@@ -251,17 +449,37 @@ async function login(){
   }catch(e){ $('loginErr').textContent=e.message; }
 }
 $('password').addEventListener('keydown',e=>{ if(e.key==='Enter') login(); });
-async function logout(){ await api('/api/logout',{method:'POST'}); closeLogs(); boot(); }
+async function logout(){ await api('/api/logout',{method:'POST'}); closeLogStream(); boot(); }
 
-// ---------- server stats ----------
+// ---------- server stats + graphs ----------
 function meter(label,used,total,extra){
   const pct=total?Math.min(100,Math.round(used/total*100)):0;
   return '<div class="meter"><div class="row"><span>'+label+'</span><b>'+extra+'</b></div>'+
     '<div class="bar"><i class="'+(pct>85?'warn':'')+'" style="width:'+pct+'%"></i></div></div>';
 }
+function drawChart(id,values,max,color){
+  const c=$(id); if(!c) return;
+  const ctx=c.getContext('2d'), W=c.width, H=c.height;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle='rgba(148,168,194,.16)'; ctx.lineWidth=1;
+  for(let i=1;i<4;i++){ ctx.beginPath(); ctx.moveTo(0,H*i/4); ctx.lineTo(W,H*i/4); ctx.stroke(); }
+  if(!values.length) return;
+  const top=max||Math.max(...values,1);
+  const pts=values.map((v,i)=>[values.length===1?W/2:i/(values.length-1)*(W-16)+8, H-10-Math.min(1,v/top)*(H-24)]);
+  const grad=ctx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,color+'55'); grad.addColorStop(1,color+'00');
+  ctx.beginPath(); ctx.moveTo(pts[0][0],H-4);
+  pts.forEach(p=>ctx.lineTo(p[0],p[1]));
+  ctx.lineTo(pts[pts.length-1][0],H-4); ctx.closePath(); ctx.fillStyle=grad; ctx.fill();
+  ctx.beginPath(); pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));
+  ctx.strokeStyle=color; ctx.lineWidth=3; ctx.lineJoin='round'; ctx.stroke();
+  const last=pts[pts.length-1];
+  ctx.beginPath(); ctx.arc(last[0],last[1],5,0,Math.PI*2); ctx.fillStyle=color; ctx.fill();
+  ctx.beginPath(); ctx.arc(last[0],last[1],9,0,Math.PI*2); ctx.strokeStyle=color+'66'; ctx.lineWidth=2; ctx.stroke();
+}
 async function loadStats(){
   try{
-    const s=await api('/api/stats');
+    const s=await api('/api/stats'); lastStats=s;
     const ramUsed=s.memory.systemTotal-s.memory.systemFree;
     let html='';
     html+=meter('🧠 RAM',ramUsed,s.memory.systemTotal,fmtBytes(ramUsed)+' / '+fmtBytes(s.memory.systemTotal));
@@ -270,6 +488,13 @@ async function loadStats(){
     html+='<div class="meter"><div class="row"><span>⏱ Server uptime</span><b>'+fmtUptime(s.serverUptimeMs)+'</b></div>'+
       '<div class="hint">Node '+esc(s.node)+' • App code kul '+fmtBytes(s.apps.codeSize)+' • Upload max '+s.limits.maxUploadMB+' MB</div></div>';
     $('serverStats').innerHTML=html;
+    const hist=s.history||[];
+    $('gvRam').textContent=Math.round(ramUsed/s.memory.systemTotal*100)+'%';
+    $('gvCpu').textContent=s.cpu.load[0]+' / '+s.cpu.cores;
+    $('gvApps').textContent=(s.apps.byStatus.running||0)+' / '+s.apps.total;
+    drawChart('chartRam',hist.map(h=>h.ramTotal?h.ramUsed/h.ramTotal*100:0),100,'#38bdf8');
+    drawChart('chartCpu',hist.map(h=>h.cpuLoad),Math.max(s.cpu.cores,...hist.map(h=>h.cpuLoad),1),'#f5b301');
+    drawChart('chartApps',hist.map(h=>h.running),Math.max(s.apps.total,...hist.map(h=>h.running),1),'#4ade80');
   }catch(e){ $('serverStats').innerHTML='<div class="hint">Server ki halat nahi mili</div>'; }
 }
 
@@ -309,18 +534,59 @@ async function deploy(){
   try{
     const d=await uploadWithProgress('/api/apps',fd,(pct,loaded,total)=>{
       $('upBar').style.width=pct+'%';
-      $('upText').textContent=pct>=100?'Upload pura, ab package install + start ho raha hai... logs dekho.':'Upload: '+pct+'% ('+fmtBytes(loaded)+' / '+fmtBytes(total)+')';
+      $('upText').textContent=pct>=100?'Upload pura, ab package install + start ho raha hai... terminal logs dekho.':'Upload: '+pct+'% ('+fmtBytes(loaded)+' / '+fmtBytes(total)+')';
     });
     $('tokenValue').value='';
     msg.innerHTML='<div class="ok">✅ Host ho raha hai! URL: <a href="'+d.app.path+'" target="_blank" style="color:var(--gold)">'+location.origin+d.app.path+'</a></div>';
     toast('🚀 App host ho raha hai');
-    loadApps(); loadStats(); openLogs(d.app.slug,d.app.name);
+    await loadApps(); loadStats(); openDetail(d.app.slug);
   }catch(e){ msg.innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
   $('upWrap').style.display='none'; $('upBar').style.width='0';
   $('deployBtn').disabled=false; $('deployBtn').textContent='🚀 Host karo';
 }
+async function importGithub(){
+  const msg=$('ghMsg'); msg.innerHTML='';
+  const url=$('ghUrl').value.trim();
+  if(!url){ msg.innerHTML='<div class="err">Pehle GitHub repo ka URL dalo</div>'; return; }
+  $('ghBtn').disabled=true; $('ghBtn').textContent='🐙 GitHub se download ho raha hai...';
+  try{
+    const d=await api('/api/import/github',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      url, name:$('ghName').value, tokenName:$('ghTokenName').value,
+      tokenValue:$('ghTokenValue').value, env:$('ghEnv').value })});
+    $('ghTokenValue').value='';
+    msg.innerHTML='<div class="ok">✅ GitHub se host ho raha hai! URL: <a href="'+d.app.path+'" target="_blank" style="color:var(--gold)">'+location.origin+d.app.path+'</a></div>';
+    toast('🐙 GitHub import ho gaya');
+    await loadApps(); loadStats(); openDetail(d.app.slug);
+  }catch(e){ msg.innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
+  $('ghBtn').disabled=false; $('ghBtn').textContent='🐙 GitHub se host karo';
+}
+
+// ---------- templates ----------
+async function loadTemplates(){
+  try{
+    const d=await api('/api/templates');
+    $('tplGrid').innerHTML=d.templates.map(t=>
+      '<div class="tpl"><span class="ic">'+t.icon+'</span><h3>'+esc(t.name)+'</h3><p>'+esc(t.desc)+'</p>'+
+      '<button class="gold" style="width:100%" onclick="useTemplate(\''+t.id+'\',this)">✨ Ek tap me host karo</button></div>').join('');
+  }catch(e){ $('tplGrid').innerHTML='<div class="hint">Template nahi mile</div>'; }
+}
+async function useTemplate(id,btn){
+  const msg=$('tplMsg'); msg.innerHTML='';
+  btn.disabled=true; btn.textContent='Host ho raha hai...';
+  try{
+    const d=await api('/api/templates/'+id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      name:$('tplName').value, tokenName:$('tplTokenName').value, tokenValue:$('tplTokenValue').value })});
+    $('tplTokenValue').value='';
+    msg.innerHTML='<div class="ok">✅ Template host ho raha hai! URL: <a href="'+d.app.path+'" target="_blank" style="color:var(--gold)">'+location.origin+d.app.path+'</a></div>';
+    toast('✨ Template host ho gaya');
+    await loadApps(); loadStats(); openDetail(d.app.slug);
+  }catch(e){ msg.innerHTML='<div class="err">'+esc(e.message)+'</div>'; }
+  btn.disabled=false; btn.textContent='✨ Ek tap me host karo';
+}
 
 // ---------- app list ----------
+const TYPE_ICON={node:'🟢',python:'🐍',static:'🌐'};
+const SRC_LABEL={upload:'📁 Upload',github:'🐙 GitHub',template:'✨ Template'};
 function setStatus(btn){
   document.querySelectorAll('#statusChips .chip').forEach(c=>c.classList.remove('on'));
   btn.classList.add('on'); statusFilter=btn.dataset.status; renderApps();
@@ -333,8 +599,29 @@ async function loadApps(){
     $('stRunning').textContent=allApps.filter(a=>a.status==='running').length;
     $('stCrashed').textContent=allApps.filter(a=>a.status!=='running').length;
     $('stSize').textContent=fmtBytes(allApps.reduce((s,a)=>s+(a.codeSize||0),0));
-    renderApps();
+    renderApps(); renderActivity();
+    if(currentView==='detail'&&detailSlug) renderDetail();
   }catch(e){ if(e.message.includes('login')) boot(); }
+}
+function appActions(a){
+  return '<div class="row">'+
+    '<button class="gold small" onclick="openDetail(\''+a.slug+'\')">🔎 Detail</button>'+
+    '<button class="ghost small" onclick="act(\''+a.slug+'\',\'start\')">▶ Start</button>'+
+    '<button class="ghost small" onclick="act(\''+a.slug+'\',\'stop\')">⏹ Stop</button>'+
+    '<button class="ghost small" onclick="act(\''+a.slug+'\',\'restart\')">🔁 Restart</button>'+
+    '<button class="ghost small" onclick="openDetail(\''+a.slug+'\')">📜 Logs</button>'+
+    '<button class="ghost small" onclick="openEnv(\''+a.slug+'\')">🔑 Env</button>'+
+    '<button class="ghost small" onclick="pickReplace(\''+a.slug+'\')">♻️ Naya code</button>'+
+    '<button class="ghost small" onclick="downloadBackup(\''+a.slug+'\')">⬇ Backup ZIP</button>'+
+    '<button class="danger small" onclick="delApp(\''+a.slug+'\')">🗑 Delete</button></div>';
+}
+function ramLine(a){
+  if(a.type==='static') return '🧠 RAM: site hai, alag RAM nahi leti';
+  if(a.memoryBytes===null||a.memoryBytes===undefined) return '🧠 RAM: '+(a.status==='running'?'naap raha hai...':'band hai');
+  const total=lastStats?lastStats.memory.systemTotal:0;
+  const pct=total?Math.min(100,a.memoryBytes/total*100):0;
+  return '🧠 RAM: <b>'+fmtBytes(a.memoryBytes)+'</b>'+(total?' ('+pct.toFixed(1)+'% server ki)':'')+
+    '<div class="ramBar"><i style="width:'+Math.max(pct,1.5)+'%"></i></div>';
 }
 function renderApps(){
   const q=($('searchBox').value||'').toLowerCase(), type=$('typeFilter').value;
@@ -342,33 +629,83 @@ function renderApps(){
     (!q||(a.name+' '+a.slug+' '+a.type).toLowerCase().includes(q)) &&
     (!statusFilter||a.status===statusFilter) &&
     (!type||a.type===type));
-  if(!allApps.length){ $('apps').innerHTML='<div class="empty"><span class="big">🚀</span>Abhi koi app nahi hai.<br>Upar se pehla app host karo 👆</div>'; return; }
+  if(!allApps.length){ $('apps').innerHTML='<div class="empty"><span class="big">🚀</span>Abhi koi app nahi hai.<br>📦 Naya Host se file bhejo, ya ✨ Template se ek tap me banao.</div>'; return; }
   if(!list.length){ $('apps').innerHTML='<div class="empty"><span class="big">🔍</span>Is search/filter me koi app nahi mila.</div>'; return; }
-  const typeIcon={node:'🟢',python:'🐍',static:'🌐'};
   $('apps').innerHTML=list.map(a=>{
     const url=location.origin+a.path;
     const up=a.status==='running'&&a.startedAt?fmtUptime(Date.now()-a.startedAt):'—';
-    return '<div class="app"><h3><span class="dot '+a.status+'"></span>'+esc(a.name)+
+    return '<div class="app"><h3 onclick="openDetail(\''+a.slug+'\')"><span class="dot '+a.status+'"></span>'+esc(a.name)+
       '<span class="badge '+a.status+'">'+a.status.toUpperCase()+'</span>'+
-      '<span class="badge type">'+(typeIcon[a.type]||'')+' '+a.type.toUpperCase()+'</span></h3>'+
+      '<span class="badge type">'+(TYPE_ICON[a.type]||'')+' '+a.type.toUpperCase()+'</span>'+
+      '<span class="badge src">'+(SRC_LABEL[a.source]||'📁 Upload')+'</span></h3>'+
       '<div class="urlRow"><code>'+esc(url)+'</code>'+
       '<button class="ghost small" onclick="copyUrl(\''+a.slug+'\')">📋 Copy</button>'+
       '<a href="'+a.path+'" target="_blank"><button class="ghost small">↗ Kholo</button></a></div>'+
-      '<div class="meta">⏱ Uptime: <b style="color:var(--text)">'+up+'</b> &nbsp;•&nbsp; 🔌 Port '+a.port+
+      '<div class="meta">⏱ Uptime: <b>'+up+'</b> &nbsp;•&nbsp; 🔌 Port '+a.port+
       ' &nbsp;•&nbsp; 🔁 Restart '+a.restarts+' &nbsp;•&nbsp; 📦 '+fmtBytes(a.codeSize)+
-      '<br>📅 Bana: '+fmtDate(a.createdAt)+' &nbsp;•&nbsp; ✏️ Badla: '+fmtDate(a.updatedAt)+
+      '<br>'+ramLine(a)+
+      '📅 Bana: '+fmtDate(a.createdAt)+' &nbsp;•&nbsp; ✏️ Badla: '+fmtDate(a.updatedAt)+
       (a.envKeys.length?'<br>🔑 Env: '+a.envKeys.map(esc).join(', ')+' (value chhupi hai)':'')+
-      '</div><div class="row">'+
-      '<button class="ghost small" onclick="act(\''+a.slug+'\',\'start\')">▶ Start</button>'+
-      '<button class="ghost small" onclick="act(\''+a.slug+'\',\'stop\')">⏹ Stop</button>'+
-      '<button class="ghost small" onclick="act(\''+a.slug+'\',\'restart\')">🔁 Restart</button>'+
-      '<button class="ghost small" onclick="openLogs(\''+a.slug+'\',\''+esc(a.name).replace(/'/g,'')+'\')">📜 Logs</button>'+
-      '<button class="ghost small" onclick="openEnv(\''+a.slug+'\',\''+esc(a.name).replace(/'/g,'')+'\')">🔑 Env</button>'+
-      '<button class="ghost small" onclick="pickReplace(\''+a.slug+'\')">♻️ Naya code</button>'+
-      '<button class="ghost small" onclick="downloadBackup(\''+a.slug+'\')">⬇ Backup ZIP</button>'+
-      '<button class="danger small" onclick="delApp(\''+a.slug+'\',\''+esc(a.name).replace(/'/g,'')+'\')">🗑 Delete</button>'+
-      '</div></div>';
+      '</div>'+appActions(a)+'</div>';
   }).join('');
+}
+function renderActivity(){
+  const items=[];
+  for(const a of allApps) for(const h of (a.history||[])) items.push({app:a,...h});
+  items.sort((x,y)=>y.at-x.at);
+  const top=items.slice(0,8);
+  if(!top.length){ $('activity').innerHTML='<div class="empty"><span class="big">🕐</span>Abhi koi activity nahi. Pehla app host karo 🚀</div>'; return; }
+  const icon={created:'🚀',start:'▶️',stop:'⏹️',restart:'🔁',redeploy:'♻️',env:'🔑',backup:'⬇️',crash:'💥',crashed:'💥'};
+  $('activity').innerHTML=top.map(h=>
+    '<div class="activityItem"><span class="ai">'+(icon[h.action]||'📌')+'</span><div>'+
+    '<b style="cursor:pointer" onclick="openDetail(\''+h.app.slug+'\')">'+esc(h.app.name)+'</b> — '+esc(h.detail)+
+    '<div class="aw">'+fmtAgo(h.at)+' • '+fmtDate(h.at)+'</div></div></div>').join('');
+}
+
+// ---------- app detail ----------
+async function openDetail(slug){
+  detailSlug=slug;
+  showView('detail');
+  renderDetail();
+  openLogs(slug);
+  try{
+    const d=await api('/api/apps/'+slug);
+    const i=allApps.findIndex(a=>a.slug===slug);
+    if(i>=0) allApps[i]=d.app; else allApps.unshift(d.app);
+    renderDetail();
+  }catch(e){ toast('⚠️ '+e.message); }
+}
+function renderDetail(){
+  const a=allApps.find(x=>x.slug===detailSlug);
+  if(!a){ $('detailBody').innerHTML='<div class="hint">App nahi mila, list se phir kholo.</div>'; return; }
+  const url=location.origin+a.path;
+  const up=a.status==='running'&&a.startedAt?fmtUptime(Date.now()-a.startedAt):'—';
+  $('detailBody').innerHTML=
+    '<div class="card"><h2 style="display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-bottom:4px">'+
+    '<span class="dot '+a.status+'"></span>'+esc(a.name)+
+    '<span class="badge '+a.status+'">'+a.status.toUpperCase()+'</span>'+
+    '<span class="badge type">'+(TYPE_ICON[a.type]||'')+' '+a.type.toUpperCase()+'</span>'+
+    '<span class="badge src">'+(SRC_LABEL[a.source]||'📁 Upload')+'</span></h2>'+
+    (a.sourceDetail?'<div class="hint">'+esc(a.sourceDetail)+'</div>':'')+
+    '<div class="urlRow"><code>'+esc(url)+'</code>'+
+    '<button class="ghost small" onclick="copyUrl(\''+a.slug+'\')">📋 Copy</button>'+
+    '<a href="'+a.path+'" target="_blank"><button class="ghost small">↗ Kholo</button></a></div>'+
+    '<div class="detailGrid">'+
+    '<div class="stat"><b style="font-size:19px">'+up+'</b><span>⏱ Uptime</span></div>'+
+    '<div class="stat"><b style="font-size:19px">'+(a.type==='static'?'—':fmtBytes(a.memoryBytes))+'</b><span>🧠 RAM abhi</span></div>'+
+    '<div class="stat"><b style="font-size:19px">'+a.port+'</b><span>🔌 Port</span></div>'+
+    '<div class="stat"><b style="font-size:19px">'+fmtBytes(a.codeSize)+'</b><span>📦 Code size</span></div>'+
+    '</div><div class="meta">'+ramLine(a)+
+    '🔁 Restart: <b>'+a.restarts+'</b> &nbsp;•&nbsp; 📅 Bana: '+fmtDate(a.createdAt)+' &nbsp;•&nbsp; ✏️ Badla: '+fmtDate(a.updatedAt)+
+    (a.envKeys.length?'<br>🔑 Env: '+a.envKeys.map(esc).join(', ')+' (value chhupi hai)':'<br>🔑 Env: koi setting nahi')+
+    '</div>'+appActions(a)+'</div>';
+  const hist=(a.history||[]).slice().reverse();
+  const icon={created:'🚀 Bana',start:'▶️ Start',stop:'⏹️ Stop',restart:'🔁 Restart',redeploy:'♻️ Naya code',env:'🔑 Env',backup:'⬇️ Backup',crash:'💥 Crash',crashed:'💥 Crash band'};
+  $('detailHistory').innerHTML=hist.length
+    ? '<div class="timeline">'+hist.map(h=>
+        '<div class="tlItem"><b>'+(icon[h.action]||esc(h.action))+'</b><span class="when">'+fmtAgo(h.at)+' • '+fmtDate(h.at)+'</span>'+
+        '<div class="what">'+esc(h.detail)+'</div></div>').join('')+'</div>'
+    : '<div class="hint">Abhi history nahi hai.</div>';
 }
 async function copyUrl(slug){
   const url=location.origin+'/apps/'+slug+'/';
@@ -382,15 +719,20 @@ async function act(slug,action){
   try{ await api('/api/apps/'+slug+'/'+action,{method:'POST'}); toast(action==='start'?'▶ Start ho raha hai':action==='stop'?'⏹ Band kar diya':'🔁 Restart ho raha hai'); setTimeout(()=>{loadApps();loadStats();},700); }
   catch(e){ toast('⚠️ '+e.message); }
 }
-async function delApp(slug,name){
-  if(!confirm('"'+name+'" delete kar dun? Code aur logs sab ud jayenge.\nPehle Backup ZIP le lena behtar hai.')) return;
-  try{ await api('/api/apps/'+slug,{method:'DELETE'}); if(currentLogSlug===slug) closeLogs(); toast('🗑 Delete ho gaya'); loadApps(); loadStats(); }
-  catch(e){ toast('⚠️ '+e.message); }
+async function delApp(slug){
+  const a=allApps.find(x=>x.slug===slug);
+  if(!confirm('"'+(a?a.name:slug)+'" delete kar dun? Code aur logs sab ud jayenge.\nPehle Backup ZIP le lena behtar hai.')) return;
+  try{
+    await api('/api/apps/'+slug,{method:'DELETE'});
+    if(detailSlug===slug){ detailSlug=null; showView('apps'); }
+    toast('🗑 Delete ho gaya'); loadApps(); loadStats();
+  }catch(e){ toast('⚠️ '+e.message); }
 }
 function downloadBackup(slug){
   toast('⬇ Backup ZIP ban raha hai...');
   const a=document.createElement('a'); a.href='/api/apps/'+slug+'/backup'; a.download=slug+'-backup.zip';
   document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(loadApps,900);
 }
 
 // ---------- naya code (redeploy) ----------
@@ -404,13 +746,14 @@ $('replaceFile').addEventListener('change',async()=>{
   try{
     const d=await uploadWithProgress('/api/apps/'+replaceSlug+'/redeploy',fd,()=>{});
     toast('✅ Naya code lag gaya, app start ho raha hai');
-    loadApps(); loadStats(); openLogs(d.app.slug,d.app.name);
+    await loadApps(); loadStats(); openDetail(d.app.slug);
   }catch(e){ toast('⚠️ '+e.message); }
 });
 
 // ---------- env editor ----------
-async function openEnv(slug,name){
-  envSlug=slug; $('envTitle').textContent=name; $('envMsg').innerHTML='';
+async function openEnv(slug){
+  const a=allApps.find(x=>x.slug===slug);
+  envSlug=slug; $('envTitle').textContent=a?a.name:slug; $('envMsg').innerHTML='';
   $('envNewKey').value=''; $('envNewVal').value=''; $('envBulk').value='';
   $('envModal').classList.add('open');
   try{
@@ -448,29 +791,48 @@ async function saveEnv(restart){
 function closeEnv(){ $('envModal').classList.remove('open'); envSlug=null; }
 $('envModal').addEventListener('click',e=>{ if(e.target===$('envModal')) closeEnv(); });
 
-// ---------- logs ----------
-function openLogs(slug,name){
-  closeLogs(true);
+// ---------- terminal live logs ----------
+function openLogs(slug){
+  closeLogStream();
   currentLogSlug=slug; logLines=[];
-  $('logCard').style.display='block'; $('logTitle').textContent=name; $('logSearch').value='';
+  const a=allApps.find(x=>x.slug===slug);
+  $('logTitle').textContent=(a?a.name:slug)+' — /apps/'+slug+'/';
+  $('logSearch').value='';
   renderLogs();
   logSource=new EventSource('/api/apps/'+slug+'/logs?stream=1');
   logSource.onmessage=e=>{ logLines.push(JSON.parse(e.data)); if(logLines.length>1200) logLines.splice(0,logLines.length-1200); renderLogs(); };
-  $('logCard').scrollIntoView({behavior:'smooth',block:'start'});
+}
+function colorLog(line){
+  let h=esc(line);
+  h=h.replace(/^(\[[0-9:]+\])\s*/,'<span class="lt">$1</span> ');
+  const low=line.toLowerCase();
+  let cls='';
+  if(/error|crash|fail|band hua|exception|traceback/.test(low)) cls='lerr';
+  else if(/✅|live hai|start ho gaya|install ho gaya|chal raha/.test(low)) cls='lok';
+  else if(/warn|restart|khatm|rok/.test(low)) cls='lwarn';
+  return cls?'<span class="'+cls+'">'+h+'</span>':h;
 }
 function renderLogs(){
   const q=($('logSearch').value||'').toLowerCase();
   const lines=q?logLines.filter(l=>l.toLowerCase().includes(q)):logLines;
   const box=$('logBox');
-  const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<80;
   box.innerHTML=lines.map(l=>{
-    let h=esc(l);
-    if(q){ const i=h.toLowerCase().indexOf(esc(q).toLowerCase()); if(i>=0) h=h.slice(0,i)+'<mark>'+h.slice(i,i+q.length)+'</mark>'+h.slice(i+q.length); }
+    let h=colorLog(l);
+    if(q){
+      const plain=esc(l), i=plain.toLowerCase().indexOf(esc(q).toLowerCase());
+      if(i>=0) h=esc(l.slice(0,l.toLowerCase().indexOf(q)))+'<mark>'+esc(l.slice(l.toLowerCase().indexOf(q),l.toLowerCase().indexOf(q)+q.length))+'</mark>'+esc(l.slice(l.toLowerCase().indexOf(q)+q.length));
+    }
     return h;
-  }).join('\n')||(q?'Is shabd wala koi log nahi mila':'Logs aa rahe hain...');
-  $('logCount').textContent=lines.length+' line dikh rahi hai'+(q?' (kul '+logLines.length+' me se)':'');
-  if(nearBottom||!q) box.scrollTop=box.scrollHeight;
+  }).join('\n')||(q?'Is shabd wala koi log nahi mila':'$ logs aa rahe hain...');
+  $('logCount').textContent=lines.length+' line dikh rahi hai'+(q?' (kul '+logLines.length+' me se)':'')+' • live judaa hua hai';
+  if(autoScroll) box.scrollTop=box.scrollHeight;
 }
+function toggleAutoScroll(){
+  autoScroll=!autoScroll;
+  $('autoScrollBtn').textContent='⬇ Auto-scroll: '+(autoScroll?'ON':'OFF');
+  if(autoScroll) renderLogs();
+}
+function clearLogView(){ logLines=[]; renderLogs(); toast('🧹 Terminal saaf ho gaya (naye logs aate rahenge)'); }
 function downloadLogs(){
   if(!currentLogSlug) return;
   const q=$('logSearch').value.trim();
@@ -480,9 +842,8 @@ function downloadLogs(){
   document.body.appendChild(a); a.click(); a.remove();
   toast('⬇ Logs download ho rahe hain');
 }
-function closeLogs(keepCard){
+function closeLogStream(){
   if(logSource){ logSource.close(); logSource=null; }
-  if(!keepCard){ currentLogSlug=null; $('logCard').style.display='none'; }
 }
 boot();
 setInterval(()=>{ if($('dash').style.display!=='none'&&!document.hidden){ loadApps(); loadStats(); } },6000);
