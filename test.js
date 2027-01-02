@@ -179,11 +179,11 @@ async function waitStatus(slug, want, timeout = 30000) {
     }
 
     // ---- v4: stats, search/filter, env edit, backup, logs download/search, redeploy, favicon ----
-    ok((await req('/health')).json.version === 10, 'health version 10');
+    ok((await req('/health')).json.version === 11, 'health version 11');
     const fav = await fetch(BASE + '/favicon.svg');
     ok(fav.status === 200 && (await fav.text()).includes('<svg'), 'favicon/logo svg mila');
     const stats = await req('/api/stats');
-    ok(stats.status === 200 && stats.json.version === 10 && stats.json.memory.systemTotal > 0 && stats.json.cpu.cores >= 1 && stats.json.apps.total >= 3, 'server stats mila');
+    ok(stats.status === 200 && stats.json.version === 11 && stats.json.memory.systemTotal > 0 && stats.json.cpu.cores >= 1 && stats.json.apps.total >= 3, 'server stats mila');
     ok((await fetch(BASE + '/api/stats')).status === 401, 'bina login stats band');
     const filtered = await req('/api/apps?q=test%20node&type=node&status=running');
     ok(filtered.json.apps.length === 1 && filtered.json.apps[0].slug === n.json.app.slug, 'app search/filter kaam kiya');
@@ -284,14 +284,14 @@ async function waitStatus(slug, want, timeout = 30000) {
     const stats5 = await req('/api/stats');
     ok(Array.isArray(stats5.json.history) && stats5.json.history.length >= 1 && typeof stats5.json.history[0].ramUsed === 'number', 'overview graph ka data mila');
     const dash5 = await req('/');
-    ok(dash5.text.includes('bottomNav') && dash5.text.includes('sidebar') && dash5.text.includes('chartRam') && dash5.text.includes('Terminal') && dash5.text.includes('Deploy history') && dash5.text.includes('GitHub se import') && dash5.text.includes('One-Click Template') && dash5.text.includes('Version 10'), 'v5 dashboard (nav/graph/terminal/history/github/template) mila');
+    ok(dash5.text.includes('bottomNav') && dash5.text.includes('sidebar') && dash5.text.includes('chartRam') && dash5.text.includes('Terminal') && dash5.text.includes('Deploy history') && dash5.text.includes('GitHub se import') && dash5.text.includes('One-Click Template') && dash5.text.includes('Version 11'), 'v5 dashboard (nav/graph/terminal/history/github/template) mila');
 
 
     // ---- v6: editor/file manager, RAM limit, auto backup, analytics, alerts, theme/lang ----
     const dash6 = await req('/');
     ok(dash6.text.includes('data-theme') && dash6.text.includes('rtfLang') && dash6.text.includes('alertBtn') &&
        dash6.text.includes('File Manager + Code Editor') && dash6.text.includes('Visit Analytics') &&
-       dash6.text.includes('setRamLimit') && dash6.text.includes('backupList') && dash6.text.includes('Version 10'),
+       dash6.text.includes('setRamLimit') && dash6.text.includes('backupList') && dash6.text.includes('Version 11'),
        'v6 dashboard (editor/analytics/settings/backup/alert/theme/lang) mila');
     for (const path of ['/api/alerts',
       '/api/apps/' + s.json.app.slug + '/files',
@@ -377,7 +377,7 @@ async function waitStatus(slug, want, timeout = 30000) {
     const dash8 = await req('/');
     ok(dash8.text.includes('diagBox') && dash8.text.includes('errorBanner') &&
        dash8.text.includes('Galti copy karo') && dash8.text.includes('GALTI MILI') &&
-       dash8.text.includes('hasError') && dash8.text.includes('Version 10'),
+       dash8.text.includes('hasError') && dash8.text.includes('Version 11'),
        'v8 dashboard (diagnosis box/banner/badge/copy) mila');
     // app jo kai tarah ki galti logs me likhe par chalta rahe
     const diagCode = [
@@ -453,6 +453,98 @@ async function waitStatus(slug, want, timeout = 30000) {
       ok(dcAlerts.json.alerts.some(a => a.slug === dc.json.app.slug && a.message.includes('Galti:')),
          'crash alert me galti ka naam aaya');
     }
+
+    // ---- v11: chunked upload (badi ZIP / slow net par "net check" wala bug) ----
+    ok((await fetch(BASE + '/api/uploads', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ filename: 'a.zip', size: 10 }) })).status === 401,
+       'bina login chunked upload band');
+    const tooBig = await req('/api/uploads', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'badi.zip', size: 200 * 1024 * 1024 }) });
+    ok(tooBig.status === 413 && tooBig.json.error.includes('node_modules'),
+       'max se badi file par saaf 413 + node_modules hint, connection nahi kata');
+    const bigHtml = '<h1>Chunked Badi ZIP OK</h1><!--' + 'x'.repeat(1500 * 1024) + '-->';
+    const bigZip = makeZip({ 'index.html': bigHtml }, '/tmp/rtf-chunked.zip');
+    ok(bigZip.length > 1024 * 1024, 'chunked test ZIP 1 MB se badi hai: ' + Math.round(bigZip.length / 1024) + ' KB');
+    const init = await req('/api/uploads', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'badi-site.zip', size: bigZip.length }) });
+    ok(init.status === 201 && init.json.chunks >= 3 && init.json.chunkSize === 512 * 1024,
+       'chunked upload shuru, tukde: ' + (init.json && init.json.chunks));
+    if (init.json && init.json.uploadId) {
+      const upId = init.json.uploadId, cs = init.json.chunkSize;
+      // adhoora complete reject
+      const early = await req('/api/uploads/' + upId + '/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      ok(early.status === 400 && early.json.error.includes('adhoora'), 'adhoora chunked upload complete reject');
+      // tukde ulta kram me + ek tukda dobara (retry) — dono chalega
+      let chunkOk = true;
+      for (let i = init.json.chunks - 1; i >= 0; i--) {
+        const part = bigZip.subarray(i * cs, Math.min(bigZip.length, (i + 1) * cs));
+        const cr = await req('/api/uploads/' + upId + '/chunk?index=' + i,
+          { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: part });
+        if (cr.status !== 200) chunkOk = false;
+        if (i === 0) { // retry wala dobara bheja tukda
+          const again = await req('/api/uploads/' + upId + '/chunk?index=0',
+            { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: part });
+          if (again.status !== 200) chunkOk = false;
+        }
+      }
+      ok(chunkOk, 'saare tukde pahunche, dobara bheja tukda bhi theek');
+      const comp = await req('/api/uploads/' + upId + '/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Chunked Site' }) });
+      ok(comp.status === 202 && comp.json.status === 'processing', 'complete par background processing shuru');
+      let doneApp = null;
+      for (let i = 0; i < 40 && !doneApp; i++) {
+        await sleep(500);
+        const st = await req('/api/uploads/' + upId + '/status');
+        if (st.json.status === 'done') doneApp = st.json.app;
+        else if (st.json.status === 'error') break;
+      }
+      ok(!!doneApp && doneApp.type === 'static', 'chunked ZIP se app bana');
+      if (doneApp) {
+        slugs.push(doneApp.slug);
+        ok(!!await waitStatus(doneApp.slug, 'running', 20000), 'chunked app running');
+        ok((await req('/apps/' + doneApp.slug + '/')).text.includes('Chunked Badi ZIP OK'), 'chunked app ka page khula, file poori judi');
+        // chunked redeploy: naya code tukdo me
+        const reZip = makeZip({ 'index.html': '<h1>Chunked Redeploy V2</h1>' }, '/tmp/rtf-chunked-re.zip');
+        const reInit = await req('/api/uploads', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ filename: 'naya.zip', size: reZip.length }) });
+        const reId = reInit.json.uploadId;
+        await req('/api/uploads/' + reId + '/chunk?index=0',
+          { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: reZip });
+        await req('/api/uploads/' + reId + '/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ redeploySlug: doneApp.slug }) });
+        let reDone = false;
+        for (let i = 0; i < 40 && !reDone; i++) {
+          await sleep(500);
+          const st = await req('/api/uploads/' + reId + '/status');
+          reDone = st.json.status === 'done';
+          if (st.json.status === 'error') break;
+        }
+        ok(reDone && (await req('/apps/' + doneApp.slug + '/')).text.includes('Chunked Redeploy V2'),
+           'chunked redeploy se naya code lag gaya, URL wahi');
+      }
+    }
+    // kharab ZIP chunked: saaf error status me, "net check" nahi
+    const badZipData = Buffer.from('ye zip nahi hai, bas text hai');
+    const badInit = await req('/api/uploads', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: 'kharab.zip', size: badZipData.length }) });
+    if (badInit.json && badInit.json.uploadId) {
+      const badId = badInit.json.uploadId;
+      await req('/api/uploads/' + badId + '/chunk?index=0',
+        { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: badZipData });
+      await req('/api/uploads/' + badId + '/complete', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Kharab Zip' }) });
+      let badStatus = null;
+      for (let i = 0; i < 20 && !badStatus; i++) {
+        await sleep(400);
+        const st = await req('/api/uploads/' + badId + '/status');
+        if (st.json.status === 'error' || st.json.status === 'done') badStatus = st.json;
+      }
+      ok(!!badStatus && badStatus.status === 'error' && /ZIP/.test(badStatus.error || ''),
+         'kharab ZIP par saaf ZIP error: ' + (badStatus && badStatus.error));
+    }
+    const dash11 = await req('/');
+    ok(dash11.text.includes('chunkedUpload') && dash11.text.includes('Version 11') &&
+       !dash11.text.includes('Upload fail, net check karo'),
+       'v11 dashboard chunked upload use karta hai, purana net-check error gaya');
 
     // zip-slip reject
     execSync('python3 -c "import zipfile; z=zipfile.ZipFile(\'/tmp/rtf-evil.zip\',\'w\'); z.writestr(\'../evil.txt\',\'x\'); z.writestr(\'index.html\',\'hi\'); z.close()"');

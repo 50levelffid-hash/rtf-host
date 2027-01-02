@@ -32,9 +32,18 @@ const RAM_RESTART_COOLDOWN_MS = parseInt(process.env.RAM_RESTART_COOLDOWN_MS || 
 const BACKUP_CHECK_MS = parseInt(process.env.BACKUP_CHECK_MS || String(60 * 60 * 1000), 10);
 const BACKUP_EVERY_MS = parseInt(process.env.BACKUP_EVERY_MS || String(24 * 60 * 60 * 1000), 10);
 const BACKUP_KEEP = Math.max(1, parseInt(process.env.BACKUP_KEEP || '7', 10));
+// Chunked upload: badi ZIP slow mobile net par ek hi request me bhejne se
+// connection / proxy timeout par toot jati thi ("Upload fail, net check karo"),
+// jabki chhoti single file turant ho jati thi. Ab file 512 KB ke tukdo me
+// aati hai, har tukda fail ho to client dobara bhejta hai, aur ZIP khulna
+// background me hota hai taaki lambi processing par bhi request na toote.
+const UPLOAD_CHUNK = 512 * 1024;
+const UPLOADS_DIR = path.join(DATA, 'uploads');
+const uploadSessions = new Map(); // id -> session (file disk par, RAM me nahi)
 
 fs.mkdirSync(APPS_DIR, { recursive: true });
 fs.mkdirSync(BACKUPS_DIR, { recursive: true });
+fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 
 // ---------- password ----------
 let HOST_PASSWORD = process.env.HOST_PASSWORD || '';
@@ -436,6 +445,60 @@ function extractZip(buffer, dest) {
   }
 }
 
+// Wahi ZIP kholna, par async: badi ZIP khulte time server (health/dashboard)
+// band nahi hota aur event loop lambe samay tak atka nahi rehta.
+const inflateRawAsync = require('util').promisify(zlib.inflateRaw);
+async function extractZipAsync(buffer, dest) {
+  let eocd = -1;
+  for (let i = buffer.length - 22; i >= Math.max(0, buffer.length - 66000); i--) {
+    if (buffer.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('Ye sahi ZIP file nahi hai');
+  const count = buffer.readUInt16LE(eocd + 10);
+  let off = buffer.readUInt32LE(eocd + 16);
+  if (count > MAX_FILES) throw new Error('ZIP me bahut zyada file hain (max ' + MAX_FILES + ')');
+  let total = 0;
+  const destReal = path.resolve(dest);
+  for (let n = 0; n < count; n++) {
+    if (buffer.readUInt32LE(off) !== 0x02014b50) throw new Error('ZIP kharab hai');
+    const method = buffer.readUInt16LE(off + 10);
+    const compSize = buffer.readUInt32LE(off + 20);
+    const rawSize = buffer.readUInt32LE(off + 24);
+    const nameLen = buffer.readUInt16LE(off + 28);
+    const extraLen = buffer.readUInt16LE(off + 30);
+    const commentLen = buffer.readUInt16LE(off + 32);
+    const extAttr = buffer.readUInt32LE(off + 38);
+    const localOff = buffer.readUInt32LE(off + 42);
+    const name = buffer.toString('utf8', off + 46, off + 46 + nameLen);
+    off += 46 + nameLen + extraLen + commentLen;
+    if (name.includes('\0')) throw new Error('ZIP me galat file naam');
+    const normalized = name.replace(/\\/g, '/');
+    if (normalized.startsWith('/') || /^[a-zA-Z]:/.test(normalized)) throw new Error('ZIP me bahar ka path: ' + name);
+    const target = path.resolve(destReal, normalized);
+    if (target !== destReal && !target.startsWith(destReal + path.sep)) {
+      throw new Error('ZIP slip rok diya: ' + name);
+    }
+    const unixMode = (extAttr >>> 16) & 0xffff;
+    if ((unixMode & 0o170000) === 0o120000) throw new Error('ZIP me symlink allowed nahi: ' + name);
+    if (normalized.endsWith('/')) { await fs.promises.mkdir(target, { recursive: true }); continue; }
+    total += rawSize;
+    if (total > MAX_EXTRACTED) throw new Error('ZIP khulne par bahut bada hai (max ' + Math.round(MAX_EXTRACTED / 1048576) + ' MB)');
+    if (rawSize > 0 && compSize > 0 && rawSize / compSize > 200) throw new Error('ZIP bomb jaisa lagta hai: ' + name);
+    if (buffer.readUInt32LE(localOff) !== 0x04034b50) throw new Error('ZIP kharab hai');
+    const lNameLen = buffer.readUInt16LE(localOff + 26);
+    const lExtraLen = buffer.readUInt16LE(localOff + 28);
+    const dataStart = localOff + 30 + lNameLen + lExtraLen;
+    const comp = buffer.subarray(dataStart, dataStart + compSize);
+    let data;
+    if (method === 0) data = Buffer.from(comp);
+    else if (method === 8) data = await inflateRawAsync(comp, { maxOutputLength: MAX_EXTRACTED });
+    else throw new Error('ZIP ka ye tareeka support nahi (method ' + method + ')');
+    await fs.promises.mkdir(path.dirname(target), { recursive: true });
+    await fs.promises.writeFile(target, data);
+    if (n % 50 === 49) await new Promise(r => setImmediate(r)); // server ko saans lene do
+  }
+}
+
 // ek hi upar wala folder ho to use andar ghus jao (GitHub zip jaisa)
 function unwrapSingleFolder(dir) {
   const entries = fs.readdirSync(dir).filter(e => e !== '__MACOSX');
@@ -744,9 +807,25 @@ function sendJson(res, code, obj) {
 }
 function readBody(req, limit) {
   return new Promise((resolve, reject) => {
-    const chunks = []; let size = 0;
-    req.on('data', c => { size += c.length; if (size > limit) { reject(new Error('File bahut badi hai (max ' + Math.round(limit/1048576) + ' MB)')); req.destroy(); } else chunks.push(c); });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
+    const chunks = []; let size = 0, over = false;
+    req.on('data', c => {
+      size += c.length;
+      if (size > limit) {
+        // Pehle yahan req.destroy() hota tha: client ko sahi error ki jagah
+        // connection kata milta tha, isliye "Upload fail, net check karo" aata
+        // tha. Ab bachi hui body phenk kar poori padho, phir saaf 413 do.
+        // Bahut hi zyada (limit + 64 MB) aaye tabhi connection kato.
+        over = true; chunks.length = 0;
+        if (size > limit + 64 * 1024 * 1024) req.destroy();
+      } else if (!over) chunks.push(c);
+    });
+    req.on('end', () => {
+      if (over) {
+        const e = new Error('File bahut badi hai (max ' + Math.round(limit / 1048576) + ' MB)');
+        e.statusCode = 413;
+        reject(e);
+      } else resolve(Buffer.concat(chunks));
+    });
     req.on('error', reject);
   });
 }
@@ -827,7 +906,7 @@ function serverStats() {
   const list = Object.values(apps);
   const by = key => list.reduce((acc, a) => { acc[a[key]] = (acc[a[key]] || 0) + 1; return acc; }, {});
   return {
-    version: 10,
+    version: 11,
     alertsUnread: alerts.filter(a => !a.read).length,
     serverUptimeMs: Math.round(process.uptime() * 1000),
     node: process.version, platform: process.platform, pid: process.pid,
@@ -910,10 +989,10 @@ function parseEnvText(text) {
   return env;
 }
 
-function placeUploadedFile(file, dir) {
+async function placeUploadedFile(file, dir) {
   fs.mkdirSync(dir, { recursive: true });
   const lower = file.filename.toLowerCase();
-  if (lower.endsWith('.zip')) extractZip(file.data, dir);
+  if (lower.endsWith('.zip')) await extractZipAsync(file.data, dir);
   else if (/\.(html|htm|js|py|json|txt|css)$/.test(lower)) {
     const ext = lower.slice(lower.lastIndexOf('.'));
     const savedAs = ext === '.js' ? 'index.js'
@@ -1047,11 +1126,11 @@ async function downloadGithubZip(owner, repo, branch) {
 }
 
 // ---------- app banana (upload / template / github — ek hi rasta) ----------
-function createAppRecord({ name, env, source, sourceDetail, place }) {
+async function createAppRecord({ name, env, source, sourceDetail, place }) {
   const slug = slugify(name);
   const dir = codeDir(slug);
   try {
-    place(dir);
+    await place(dir);
     const workDir = unwrapSingleFolder(dir);
     const detected = detect(workDir);
     apps[slug] = {
@@ -1080,6 +1159,85 @@ function envFromFields(fields) {
     if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) env[key] = String(fields.tokenValue);
   }
   return env;
+}
+
+// Naya code lagana (purani multipart redeploy aur chunked upload dono yahi use karte hain)
+async function redeployAppFromFile(slug, file) {
+  const meta = apps[slug];
+  if (!meta) throw new Error('App nahi mila');
+  const stamp = Date.now();
+  const tmpDir = path.join(appDir(slug), 'code-new-' + stamp);
+  const oldDir = path.join(appDir(slug), 'code-old-' + stamp);
+  let detected, workDir;
+  try {
+    await placeUploadedFile(file, tmpDir);
+    workDir = unwrapSingleFolder(tmpDir);
+    detected = detect(workDir);
+  } catch (e) {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    throw new Error('Naya code samajh nahi aaya, purana code waisa hi hai: ' + e.message);
+  }
+  stopApp(slug);
+  const curCode = codeDir(slug);
+  try {
+    if (fs.existsSync(curCode)) fs.renameSync(curCode, oldDir);
+    fs.renameSync(tmpDir, curCode);
+  } catch (e) {
+    if (!fs.existsSync(curCode) && fs.existsSync(oldDir)) fs.renameSync(oldDir, curCode);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    throw new Error('Code badalne me gadbad, purana code wapas rakha: ' + e.message);
+  }
+  const rel = path.relative(tmpDir, workDir);
+  meta.workDir = rel ? path.join(curCode, rel) : curCode;
+  meta.type = detected.type; meta.entry = detected.entry; meta.install = detected.install;
+  meta.indexFile = detected.indexFile || null;
+  meta.installed = false; meta.restarts = 0; meta.updatedAt = Date.now();
+  meta.codeSize = dirSize(meta.workDir);
+  saveMeta();
+  addHistory(meta, 'redeploy', 'Naya code: ' + file.filename + ' (' + Math.round(file.data.length / 1024) + ' KB)');
+  saveMeta();
+  pushLog(slug, '🔁 Naya code lag gaya: ' + file.filename + ' (' + Math.round(file.data.length / 1024) + ' KB), type ' + meta.type.toUpperCase() + '. Env aur URL wahi hain.');
+  setTimeout(() => fs.rmSync(oldDir, { recursive: true, force: true }), 3000).unref();
+  deployApp(slug).catch(e => pushLog(slug, 'Deploy error: ' + e.message));
+  return meta;
+}
+
+// ---------- chunked upload session ----------
+// Purane / adhoore upload saaf karo (1 ghante se purane)
+function cleanupUploadSessions() {
+  const now = Date.now();
+  for (const [id, s] of uploadSessions) {
+    if (now - s.createdAt > 60 * 60 * 1000) {
+      uploadSessions.delete(id);
+      fs.rmSync(s.dir, { recursive: true, force: true });
+    }
+  }
+}
+async function processUploadSession(session, fields) {
+  try {
+    const data = await fs.promises.readFile(session.filePath);
+    if (data.length !== session.size) throw new Error('Upload adhoora hai, dobara try karo');
+    const file = { filename: session.filename, data };
+    let meta;
+    if (fields.redeploySlug) {
+      meta = await redeployAppFromFile(String(fields.redeploySlug), file);
+    } else {
+      const name = String(fields.name || session.filename.replace(/\.[^.]+$/, '')).slice(0, 60);
+      meta = await createAppRecord({
+        name, env: envFromFields(fields), source: 'upload',
+        sourceDetail: 'Upload: ' + session.filename,
+        place: dir => placeUploadedFile(file, dir),
+      });
+      pushLog(meta.slug, 'Upload mil gaya: ' + session.filename + ' (' + Math.round(data.length / 1024) + ' KB)');
+    }
+    session.status = 'done';
+    session.appSlug = meta.slug;
+  } catch (e) {
+    session.status = 'error';
+    session.error = e.message;
+  } finally {
+    fs.rmSync(session.dir, { recursive: true, force: true });
+  }
 }
 
 
@@ -1255,7 +1413,7 @@ const server = http.createServer(async (req, res) => {
   if (!pathname.startsWith('/apps/')) res.setHeader('X-Frame-Options', 'DENY');
   try {
     // health (public)
-    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 10, apps: Object.keys(apps).length });
+    if (pathname === '/health') return sendJson(res, 200, { status: 'ok', app: 'rtf-host', version: 11, apps: Object.keys(apps).length });
     if (pathname === '/favicon.svg' || pathname === '/logo.svg' || pathname === '/favicon.ico') {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'public, max-age=86400' });
       return res.end(LOGO_SVG);
@@ -1350,7 +1508,7 @@ const server = http.createServer(async (req, res) => {
         const name = (fields.name || file.filename.replace(/\.[^.]+$/, '')).slice(0, 60);
         let meta;
         try {
-          meta = createAppRecord({
+          meta = await createAppRecord({
             name, env: envFromFields(fields), source: 'upload',
             sourceDetail: 'Upload: ' + file.filename,
             place: dir => placeUploadedFile(file, dir),
@@ -1358,6 +1516,75 @@ const server = http.createServer(async (req, res) => {
         } catch (e) { return sendJson(res, 400, { error: e.message }); }
         pushLog(meta.slug, 'Upload mil gaya: ' + file.filename + ' (' + Math.round(file.data.length / 1024) + ' KB)');
         return sendJson(res, 201, { app: publicMeta(meta) });
+      }
+
+      // ---- chunked upload (badi ZIP / slow net ke liye) ----
+      if (pathname === '/api/uploads' && req.method === 'POST') {
+        cleanupUploadSessions();
+        const body = JSON.parse((await readBody(req, 50000)).toString() || '{}');
+        const filename = path.basename(String(body.filename || ''));
+        const size = Number(body.size);
+        if (!filename || !/\.(zip|html|htm|js|py|json|txt|css)$/i.test(filename)) {
+          return sendJson(res, 400, { error: 'Sirf .zip, .html, .js, .py file chalegi' });
+        }
+        if (!Number.isFinite(size) || size <= 0) return sendJson(res, 400, { error: 'File khali hai' });
+        if (size > MAX_UPLOAD) {
+          return sendJson(res, 413, { error: 'File bahut badi hai: ' + Math.round(size / 1048576) + ' MB (max ' + Math.round(MAX_UPLOAD / 1048576) + ' MB). ZIP me node_modules ho to use hata kar bhejo, package khud install ho jayenge.' });
+        }
+        const id = crypto.randomBytes(16).toString('hex');
+        const dir = path.join(UPLOADS_DIR, id);
+        fs.mkdirSync(dir, { recursive: true });
+        const filePath = path.join(dir, 'data.part');
+        fs.writeFileSync(filePath, '');
+        uploadSessions.set(id, {
+          id, filename, size, dir, filePath, createdAt: Date.now(),
+          chunks: Math.ceil(size / UPLOAD_CHUNK), received: new Set(),
+          status: 'uploading', appSlug: null, error: null,
+        });
+        return sendJson(res, 201, { uploadId: id, chunkSize: UPLOAD_CHUNK, chunks: Math.ceil(size / UPLOAD_CHUNK) });
+      }
+      const upMatch = pathname.match(/^\/api\/uploads\/([a-f0-9]{32})\/(chunk|complete|status)$/);
+      if (upMatch) {
+        const session = uploadSessions.get(upMatch[1]);
+        if (!session) return sendJson(res, 404, { error: 'Upload session nahi mila, dobara shuru karo' });
+        if (upMatch[2] === 'chunk' && req.method === 'POST') {
+          if (session.status !== 'uploading') return sendJson(res, 400, { error: 'Ye upload band ho chuka hai, dobara shuru karo' });
+          const index = Number(url.searchParams.get('index'));
+          if (!Number.isInteger(index) || index < 0 || index >= session.chunks) {
+            return sendJson(res, 400, { error: 'Chunk number galat hai' });
+          }
+          const body = await readBody(req, UPLOAD_CHUNK);
+          const want = Math.min(UPLOAD_CHUNK, session.size - index * UPLOAD_CHUNK);
+          if (body.length !== want) return sendJson(res, 400, { error: 'Chunk adhoora aaya, dobara bhejo' });
+          const fh = await fs.promises.open(session.filePath, 'r+');
+          try { await fh.write(body, 0, body.length, index * UPLOAD_CHUNK); } finally { await fh.close(); }
+          session.received.add(index);
+          return sendJson(res, 200, { ok: true, received: session.received.size, chunks: session.chunks });
+        }
+        if (upMatch[2] === 'complete' && req.method === 'POST') {
+          if (session.status === 'processing') return sendJson(res, 202, { status: 'processing' });
+          if (session.status !== 'uploading') return sendJson(res, 400, { error: 'Ye upload band ho chuka hai, dobara shuru karo' });
+          if (session.received.size !== session.chunks) {
+            return sendJson(res, 400, { error: 'Upload adhoora hai (' + session.received.size + '/' + session.chunks + ' tukde aaye), dobara try karo' });
+          }
+          const fields = JSON.parse((await readBody(req, 50000)).toString() || '{}');
+          if (fields.redeploySlug && !apps[String(fields.redeploySlug)]) {
+            return sendJson(res, 404, { error: 'App nahi mila' });
+          }
+          session.status = 'processing';
+          // ZIP kholna background me: client status poochta rahega, isliye
+          // lambi processing par proxy/connection timeout nahi hoga.
+          processUploadSession(session, fields).catch(e => {
+            session.status = 'error'; session.error = e.message;
+          });
+          return sendJson(res, 202, { status: 'processing' });
+        }
+        if (upMatch[2] === 'status' && req.method === 'GET') {
+          const out = { status: session.status, received: session.received.size, chunks: session.chunks };
+          if (session.status === 'done' && session.appSlug && apps[session.appSlug]) out.app = publicMeta(apps[session.appSlug]);
+          if (session.status === 'error') out.error = session.error || 'Upload fail ho gaya';
+          return sendJson(res, 200, out);
+        }
       }
 
       // one-click templates
@@ -1372,7 +1599,7 @@ const server = http.createServer(async (req, res) => {
         const name = String(body.name || template.name).slice(0, 60);
         let meta;
         try {
-          meta = createAppRecord({
+          meta = await createAppRecord({
             name, env: envFromFields(body), source: 'template',
             sourceDetail: 'Template: ' + template.name,
             place: dir => { fs.mkdirSync(dir, { recursive: true }); writeTemplateFiles(template, dir); },
@@ -1394,10 +1621,10 @@ const server = http.createServer(async (req, res) => {
         const name = String(body.name || parsed.repo).slice(0, 60);
         let meta;
         try {
-          meta = createAppRecord({
+          meta = await createAppRecord({
             name, env: envFromFields(body), source: 'github',
             sourceDetail: 'GitHub: ' + parsed.owner + '/' + parsed.repo + ' (' + dl.branch + ')',
-            place: dir => { fs.mkdirSync(dir, { recursive: true }); extractZip(dl.buffer, dir); },
+            place: async dir => { fs.mkdirSync(dir, { recursive: true }); await extractZipAsync(dl.buffer, dir); },
           });
         } catch (e) { return sendJson(res, 400, { error: e.message }); }
         pushLog(meta.slug, 'GitHub se import hua: ' + parsed.owner + '/' + parsed.repo + ' branch ' + dl.branch + ' (' + Math.round(dl.buffer.length / 1024) + ' KB)');
@@ -1638,43 +1865,13 @@ const server = http.createServer(async (req, res) => {
           const { files } = parseMultipart(body, req.headers['content-type'] || '');
           const file = files.file;
           if (!file || !file.data.length) return sendJson(res, 400, { error: 'Nayi ZIP ya code file chuno' });
-          const stamp = Date.now();
-          const tmpDir = path.join(appDir(slug), 'code-new-' + stamp);
-          const oldDir = path.join(appDir(slug), 'code-old-' + stamp);
-          let detected, workDir;
           try {
-            placeUploadedFile(file, tmpDir);
-            workDir = unwrapSingleFolder(tmpDir);
-            detected = detect(workDir);
+            const updated = await redeployAppFromFile(slug, file);
+            return sendJson(res, 200, { ok: true, app: publicMeta(updated) });
           } catch (e) {
-            fs.rmSync(tmpDir, { recursive: true, force: true });
-            return sendJson(res, 400, { error: 'Naya code samajh nahi aaya, purana code waisa hi hai: ' + e.message });
+            const code = /purana code wapas rakha/.test(e.message) ? 500 : 400;
+            return sendJson(res, code, { error: e.message });
           }
-          // naya code pakka hai, ab badlo. Env/port/URL wahi rahenge.
-          stopApp(slug);
-          const curCode = codeDir(slug);
-          try {
-            if (fs.existsSync(curCode)) fs.renameSync(curCode, oldDir);
-            fs.renameSync(tmpDir, curCode);
-          } catch (e) {
-            if (!fs.existsSync(curCode) && fs.existsSync(oldDir)) fs.renameSync(oldDir, curCode);
-            fs.rmSync(tmpDir, { recursive: true, force: true });
-            return sendJson(res, 500, { error: 'Code badalne me gadbad, purana code wapas rakha: ' + e.message });
-          }
-          // workDir naye code ke andar ka rasta banao
-          const rel = path.relative(tmpDir, workDir);
-          meta.workDir = rel ? path.join(curCode, rel) : curCode;
-          meta.type = detected.type; meta.entry = detected.entry; meta.install = detected.install;
-          meta.indexFile = detected.indexFile || null;
-          meta.installed = false; meta.restarts = 0; meta.updatedAt = Date.now();
-          meta.codeSize = dirSize(meta.workDir);
-          saveMeta();
-          addHistory(meta, 'redeploy', 'Naya code: ' + file.filename + ' (' + Math.round(file.data.length / 1024) + ' KB)');
-          saveMeta();
-          pushLog(slug, '🔁 Naya code lag gaya: ' + file.filename + ' (' + Math.round(file.data.length / 1024) + ' KB), type ' + meta.type.toUpperCase() + '. Env aur URL wahi hain.');
-          setTimeout(() => fs.rmSync(oldDir, { recursive: true, force: true }), 3000).unref();
-          deployApp(slug).catch(e => pushLog(slug, 'Deploy error: ' + e.message));
-          return sendJson(res, 200, { ok: true, app: publicMeta(meta) });
         }
         if (action === 'diagnosis' && req.method === 'GET') {
           const pm = publicMeta(meta);
@@ -1716,7 +1913,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Page nahi mila');
   } catch (e) {
-    if (!res.headersSent) sendJson(res, 500, { error: e.message });
+    if (!res.headersSent) sendJson(res, e.statusCode || 500, { error: e.message });
     else try { res.end(); } catch (_) {}
   }
 });
@@ -1726,6 +1923,12 @@ setInterval(sampleMetrics, 5000).unref();
 setInterval(checkRamLimits, Math.max(250, RAM_CHECK_MS)).unref();
 setTimeout(runDailyBackups, Math.min(BACKUP_CHECK_MS, 30000)).unref();
 setInterval(runDailyBackups, Math.max(250, BACKUP_CHECK_MS)).unref();
+// Node ka default requestTimeout 5 minute hai: slow net par badi ZIP ka ek
+// hi upload isse lamba chale to server connection kaat deta tha aur client ko
+// "Upload fail, net check karo" milta tha. Chunked upload ke har tukde ke liye
+// ye kaafi hai, phir bhi purane ek-request wale raste ke liye limit badha do.
+server.requestTimeout = 30 * 60 * 1000;
+server.headersTimeout = 2 * 60 * 1000;
 server.listen(PORT, () => {
   console.log('RTF Host chal raha hai: http://localhost:' + PORT);
   // pehle se bane app wapas chalao
